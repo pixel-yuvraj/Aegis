@@ -1,0 +1,45 @@
+*.iml
+.kotlin
+.gradle
+**/build/
+xcuserdata
+!src/**/build/
+local.properties
+.idea
+.DS_Store
+captures
+.externalNativeBuild
+.cxx
+*.xcodeproj/*
+!*.xcodeproj/project.pbxproj
+!*.xcodeproj/xcshareddata/
+!*.xcodeproj/project.xcworkspace/
+!*.xcworkspace/contents.xcworkspacedata
+**/xcshareddata/WorkspaceSettings.xcsettings
+node_modules/
+
+# Machine-local agent settings (shared .claude/settings.json is tracked)
+.claude/settings.local.json
+
+# Secret material — never commit. See docs/ for the key-handling policy.
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+signing.properties
+keystore.properties
+.env
+.env.*
+!.env.example
+secrets/
+
+# Tor state — contains the onion service private key
+tor_data/
+**/hidden_service/
+
+# Local relay/dev artifacts
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
