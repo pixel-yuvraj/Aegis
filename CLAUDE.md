@@ -254,8 +254,16 @@ D2 removed the fast `jvm()` test path, so:
   round-trips, Sever state transitions. It also carries schema validation, because SQLDelight's own
   `verifyMigrations` task cannot run on the Windows dev host — root cause in
   `shared/build.gradle.kts`, and migrations are consequently unchecked.
-- **`androidDeviceTest`** (emulator) covers libsignal and SQLCipher, which need Android `.so`s.
+- **`androidDeviceTest`** covers libsignal and SQLCipher, which need Android `.so`s. Run these on a
+  **physical device** — the developer attaches a phone on request. An emulator runs them but reports
+  `KeyProtectionLevel.SOFTWARE`, which verifies the logic and none of the hardware claims.
 - `:wire` and `:server` test as plain JVM modules.
+- **iOS is build-only, permanently. Do not write or run iOS tests.** Developer instruction, and it
+  matches the host: Kotlin/Native compiles iOS klibs on Windows, but linking a test binary and running
+  a simulator need macOS. The iOS check is `compileKotlinIosArm64` /
+  `compileKotlinIosSimulatorArm64` — which is a real check, since it is what catches shared code
+  reaching for a platform API. Prefer those explicit tasks over aggregates like `build` or `check`,
+  which pull in iOS test linking.
 - Priority security tests: wrong password opens nothing; the duress password opens *only* the
   decoy; the kill switch leaves the real DB cryptographically unrecoverable; both login slots are
   always attempted; no plaintext reaches disk.
