@@ -244,6 +244,9 @@ D2 removed the fast `jvm()` test path, so:
   without being asked.** I work across separate chats and `/clear` between them, so a new session
   starts with no conversation history: anything not written into the repo is lost. Plan-mode plans
   live outside version control, which is why [docs/PLAN.md](docs/PLAN.md) is mirrored in-repo.
+- **Commit straight to `master`. Don't create branches.** Solo developer, linear phase plan — a
+  branch per phase just adds merges with no review benefit. `master` is the only branch and should
+  stay that way.
 - If a decision here conflicts with something you find in the existing codebase, the codebase
   wins, tell me about the conflict rather than silently picking one.
 - Don't overclaim in code comments, docs, or commit messages. This is a security product headed

@@ -8,6 +8,9 @@ what has actually been *verified* as opposed to merely compiling, and what to do
 
 Update this file in the same commit as the code, at every phase boundary.
 
+Single developer, single branch: everything is committed straight to `master`. If you find yourself
+on any other branch, that is a mistake.
+
 ---
 
 ## Where we are
@@ -117,9 +120,6 @@ Xcode project yet.
 
 ## Watch out for
 
-- **`master` is still at the scaffold commit.** Phase 0 lives on the `phase-0-foundation` branch.
-  A session that checks out `master` will see none of the above. Fold it in with
-  `git merge --ff-only phase-0-foundation`.
 - **`shared/.../sqldelight/.../LocalMeta.sq` is non-sensitive metadata only** — schema version,
   migration markers, UI flags. Nothing that identifies a user, contact or conversation goes in it.
   Anything sensitive belongs in the Phase 1 tables as an encrypted BLOB via a `ColumnAdapter`, so
