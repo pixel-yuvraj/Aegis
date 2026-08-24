@@ -12,13 +12,44 @@ You have full latitude on implementation details, file structure, naming, and li
 within the constraints below. Ask before making a decision that would be expensive to reverse
 later (e.g. a core storage format or protocol choice); otherwise use your judgment and proceed.
 
+## Decisions taken since this brief was written
+
+Dependency research found four points where the original brief could not be built as written.
+These decisions override the corresponding text below and are already reflected in it.
+
+- **D1 — Android-first.** libsignal's iOS public API is Swift-only and CocoaPods-canonical; there
+  is no published `.xcframework`, and Kotlin/Native cinterop cannot bind Swift. Every `expect`
+  boundary is defined now and Android `actual`s land through phases 1–3; the iOS libsignal route
+  is chosen at phase 4. `iosMain` actuals are `TODO()` stubs until then, so iOS will not build a
+  working app before phase 4. Accepted.
+- **D2 — Android + iOS targets only.** `:webApp`, `:desktopApp` and the `js`/`wasmJs`/`jvm`
+  targets are gone. This costs the fast JVM test path (see Testing) and means `:server` cannot
+  depend on `:shared`, hence the DTO-only `:wire` module (D7).
+- **D3 — iOS uses app-layer encryption, not SQLCipher.** There is no first-party SQLCipher for
+  Kotlin/Native. Sensitive columns are encrypted BLOBs on *both* platforms via SQLDelight
+  `ColumnAdapter`s, so there is one schema and one query set; Android gets SQLCipher additionally,
+  as defence in depth. iOS local storage is therefore measurably weaker — a named limitation in
+  the phase 6 threat model, not a thing to gloss over.
+- **D4 — `TorProvider` interface now, Arti spike at phase 3.** No Arti mobile bindings exist on
+  Maven Central. `org.briarproject:tor-android` is the fallback, which the brief pre-authorised.
+- **D5 — the password never keys the database directly.** Password → Argon2id → KEK → unwraps a
+  random 32-byte DB key, which is separately wrapped by a hardware-backed Keystore key. Password
+  change rewraps 32 bytes instead of forcing `PRAGMA rekey` over the whole database.
+- **D6 — manual constructor DI** via an `AppGraph` object. No Koin/Hilt: no reflection and no
+  runtime graph, which matters for the phase 6 audit.
+- **D7 — a `:wire` KMP module** holding only DTOs and kotlinx.serialization, targeting
+  android/ios/**jvm**, shared with `:server`. No crypto, storage or platform code, so it needs no
+  stub actuals.
+
 ## Core architecture
 
 - **Kotlin Multiplatform (KMP) + Compose Multiplatform**, one shared codebase for Android and
-  iOS. Anything platform-specific (crypto bindings, Tor, keystore access) goes through a shared
-  `expect`/`actual` interface so the app layer never touches platform code directly.
+  iOS — and *only* those two (D2). Anything platform-specific (crypto bindings, Tor, keystore
+  access) goes through a shared `expect`/`actual` interface so the app layer never touches
+  platform code directly.
 - **Backend**: a self-hosted Ktor server acting as the message relay.
-- **Development environment**: Android Studio as the primary IDE.
+- **Development environment**: Android Studio as the primary IDE, on Windows. iOS work requires a
+  macOS host and is deferred to phase 4.
 
 ## Identity and onboarding
 
@@ -26,7 +57,8 @@ later (e.g. a core storage format or protocol choice); otherwise use your judgme
   document**, collected for legal compliance. This data is stored securely on the server and is
   **not disclosed to any party except in response to a valid FIR (or equivalent legal process)**.
   It is never used for anything else (no marketing, no analytics, no cross-linking to messaging
-  activity by default).
+  activity by default). ID documents live in a separate compliance vault with its own encryption
+  key, never touched by any messaging code path.
 - Login itself is **username/password**, not phone-number-based, with a **one-time recovery
   code** issued at signup for account recovery.
 - Password hashing via **Argon2id**.
@@ -35,11 +67,17 @@ later (e.g. a core storage format or protocol choice); otherwise use your judgme
 
 ## Messaging and encryption
 
-- End-to-end encryption via **libsignal** (Signal Protocol, Double Ratchet), wired in through
-  the shared `expect`/`actual` interface: official `org.signal:libsignal-client` bindings on
-  Android, the official `LibSignalClient.xcframework` via Kotlin/Native cinterop on iOS.
-- **Sealed sender** implemented, so the relay never learns who is messaging whom, independent of
-  the storage/compliance behavior below.
+- End-to-end encryption via **libsignal** (Signal Protocol, Double Ratchet), wired in through the
+  shared `expect`/`actual` interface. Android uses `org.signal:libsignal-android` (the AAR — the
+  brief originally named `libsignal-client`, which is the JVM jar and has no Android native
+  libraries). The iOS route is chosen at phase 4 per D1; the current recommendation is a Swift
+  adapter implementing the Kotlin-declared interface over Signal's own `LibSignalClient` pod,
+  injected at startup, rather than a hand-written Kotlin/Native layer over the raw C FFI.
+- **Sealed sender** implemented. Note the honest scope: it hides the *sender* from the relay, not
+  the recipient — the relay must know who to deliver to. Do not describe this as "the relay never
+  learns who is messaging whom"; that is true on the sender side only.
+- Sealed sender needs server-side identity: a server keypair, a `ServerCertificate`, and
+  short-lived per-user `SenderCertificate`s. Build the issuance endpoint in phase 1, not phase 2.
 
 ## Storage and legal compliance
 
@@ -47,24 +85,29 @@ later (e.g. a core storage format or protocol choice); otherwise use your judgme
   decision, not zero-persistence) but **never holds the ability to decrypt message content**.
   What gets handed over under valid legal process is ciphertext, unreadable without the
   recipient's device-held keys.
-- Local on-device storage via **SQLDelight**, but the raw SQLite file must not sit unencrypted
-  on disk. Use **SQLCipher** underneath SQLDelight (a custom driver, not the default one) so the
-  database file itself is AES-256 encrypted at rest, matching what Signal does for its own local
-  storage. The SQLCipher key is derived from the user's password via Argon2id and should be
-  routed through the platform Keystore/Secure Enclave rather than held raw in memory longer than
-  necessary.
+- Local on-device storage via **SQLDelight**, and the raw SQLite file must not sit unencrypted on
+  disk. Two layers, per D3:
+  - Sensitive columns (message body, contact name, attachment metadata) are AEAD-encrypted BLOBs
+    via `ColumnAdapter`s on **both** platforms.
+  - Android *additionally* runs the whole file through **SQLCipher** under a custom SQLDelight
+    driver, with `PRAGMA secure_delete = ON`.
+- Keys follow D5: password → Argon2id → KEK → unwraps a random DB key, wrapped again by a
+  non-exportable hardware Keystore / Secure Enclave key. Never hold the DB key in memory longer
+  than needed; zero the byte arrays after use.
 
 ## Network anonymity (Shield Mode)
 
 - **Tor v3 onion routing**, default-on for all traffic (not an opt-in toggle), including
   registration itself, so metadata protection doesn't depend on the user remembering to enable
-  anything. A per-conversation Standard/Shield distinction may still exist in the UI, but Shield
-  is the default state.
-- **Arti** (Tor Project's Rust client) embedded on-device via its official mobile bindings
-  (UniFFI-generated), with a **C Tor daemon** on the server side exposing the relay as an onion
-  service. If Arti's build complexity threatens timeline, Guardian Project's `tor-android` and
-  `Tor.framework` (classic C Tor, SOCKS proxy, more mature tooling) are an acceptable fallback,
-  flag it if you end up needing that path.
+  anything. A per-conversation Standard/Shield distinction may still exist in the UI, but it is
+  presentation over an always-Tor transport.
+- Server side: a **C Tor daemon** exposing the relay as a v3 onion service, with the `.onion`
+  address pinned in the client.
+- Client side: an `expect interface TorProvider` (D4). **Arti** (Tor Project's Rust client, UniFFI
+  bindings) is the preferred implementation, evaluated in a time-boxed spike at phase 3; nothing
+  is published on Maven Central today, so `org.briarproject:tor-android` (classic C Tor, SOCKS
+  proxy, maintained) is the fallback the brief pre-authorised. Swapping later touches one
+  `actual`.
 - Push notifications carry **zero content** and are **disabled entirely for Shield-mode
   conversations** in favor of polling over the existing Tor circuit, since push is a metadata
   side-channel Tor doesn't cover.
@@ -76,57 +119,114 @@ later (e.g. a core storage format or protocol choice); otherwise use your judgme
 - A **duress password**: entering it instead of the real password opens a **seeded decoy
   account** with plausible, low-stakes fake conversations (not an empty account, which would be
   an obvious tell).
-- Entering the duress password **also automatically triggers the kill switch**.
+- Entering the duress password **also automatically triggers the kill switch**, silently and
+  uncancellably — a cancel affordance on that path is itself a tell. The explicitly
+  user-initiated kill switch keeps its visible 10-second countdown.
+- Real and decoy slots use **two distinct Keystore aliases**. This is required, not cosmetic: the
+  kill switch destroys the real alias, and a shared alias would take the decoy down with it and
+  expose the whole scheme at the worst possible moment.
+- Login **always attempts both slots, in the same order, regardless of outcome**. Never
+  short-circuit on first success — that is a timing oracle for whether a duress slot exists. Both
+  failing yields one generic "incorrect password".
 - **Kill switch**: a 10-second countdown, then wipes local device data. This must fire
   **locally, with zero network dependency**, since an attacker forcing this scenario has likely
-  already cut connectivity. Server-side account deletion is attempted as a secondary, best-effort
-  layer, not the primary mechanism.
+  already cut connectivity. Destroying the Keystore alias is the actual guarantee; file deletion
+  is best-effort cleanup that can lose to flash wear-levelling. Server-side account deletion is
+  attempted as a secondary, best-effort layer, not the primary mechanism, and never gates or
+  delays the local wipe.
 
 ## Additional privacy feature
 
 - **"Sever"**: a feature for cryptographic contact unlinking, letting a user cryptographically
   cut ties with a contact such that the relationship can't be reconstructed after the fact.
-  Design this consistent with the Signal Protocol's session model.
+  Design this consistent with the Signal Protocol's session model: delete the `SessionRecord`,
+  drop the contact's `IdentityKey`, securely delete their rows, and best-effort drop the relay's
+  per-pair state. Honest scope: this makes *our* side unable to reconstruct the relationship; it
+  cannot un-send what the contact already holds.
 
 ## Monetization
 
 - Payments via **Razorpay**, verified **server-side**, and deliberately **decoupled from the
   messaging identity** so a billing record can never be used to de-anonymize or identify a
-  messaging account. Payment gating should also make sideloaded/unofficial APKs
-  non-functional.
+  messaging account. Entitlement is a token with no foreign key to any messaging account.
+- The brief also asks that payment gating make sideloaded/unofficial APKs non-functional. This
+  cannot be achieved client-side — on-device checks are bypassable. Real enforcement means
+  server-side attestation (Play Integrity), which requires Google Play services and so cuts
+  against a Tor-default, possibly-de-Googled audience while being itself a metadata channel to
+  Google. Genuine tension; needs a decision at phase 2.
 
 ## Community and branding layer
 
 - Decorative, non-functional-to-security features: rank badges (Sponsor / Warden / Founder's
-  Circle tiers), a unique decorative "Seal" fingerprint code per account, and a "Genesis"
-  designation for the first 500 accounts.
+  Circle tiers), a unique decorative "Seal" fingerprint code per account (derived from the
+  identity public key), and a "Genesis" designation for the first 500 accounts.
 - Visual identity: a burgundy/oxblood and warm bone/parchment palette, with a sealed-envelope
-  logo featuring a glossy wax-seal dot. Apply this consistently across the Compose Multiplatform
-  UI theme.
+  logo featuring a glossy wax-seal dot. Implemented in `shared/ui/theme/` — extend that rather
+  than introducing new colours ad hoc. `AegisTheme.colors.danger` is a separate role from
+  Material's `error` and a deliberately different hue from the brand burgundy: `error` is for
+  recoverable problems, `danger` for irreversible destructive action.
 - **Groups**: UI placeholder only for now, a visible "not yet available" state, not a functional
   feature in this build phase.
 
 ## Technology stack summary
 
-Kotlin Multiplatform, Compose Multiplatform, libsignal, Ktor, SQLDelight with SQLCipher,
-Argon2id, Tor v3 (Arti client, C Tor daemon server-side), Razorpay (decoupled from identity),
-Android Studio.
+Kotlin Multiplatform, Compose Multiplatform, libsignal (`libsignal-android`; iOS route open per
+D1), Ktor, SQLDelight with `ColumnAdapter` AEAD on both platforms plus SQLCipher on Android,
+Argon2id, Tor v3 (client per D4, C Tor daemon server-side), Postgres, Razorpay (decoupled from
+identity), Android Studio.
+
+## Module layout
+
+```
+:shared          KMP — commonMain / androidMain / iosMain
+  core/          ids, result types, clock, redaction-aware logging
+  crypto/        expect KeyVault, Argon2id, Aead, SecureRandom
+  protocol/      expect SignalProtocolEngine + libsignal store impls
+  storage/       SQLDelight schema, ColumnAdapters, expect DriverFactory
+  net/           expect TorProvider, Ktor client, relay client
+  duress/        slot resolution, kill switch, decoy seeder
+  ui/            Compose screens, theme, navigation
+  di/            AppGraph
+:wire            KMP (android/ios/jvm) — DTOs only, shared with the server
+:server          Ktor JVM + Postgres — the relay
+:androidApp      Android entry point
+iosApp/          Xcode project (dormant until phase 4)
+```
 
 ## Build order
 
-Work through these phases in order, each should be independently demoable:
+Work through these phases in order, each should be independently demoable.
 
-1. **Identity and core messaging** — registration with phone/ID verification, libsignal E2E
-   messaging, sealed sender, SQLCipher-backed local storage.
+0. **Foundation** — *done*. Scaffold stripped, Android+iOS targets only, theme and branding,
+   navigation skeleton across all destinations, SQLDelight verified under AGP 9.
+1. **Identity and core messaging** — the key hierarchy first (D5), then SQLDelight storage,
+   libsignal E2E messaging, sealed sender with certificate issuance, and registration with
+   phone/ID verification.
 2. **Encrypted relay and onion service** — Ktor relay with encrypted message storage, exposed
-   via Tor v3 onion service.
-3. **Arti on Android** — Shield Mode routing, default-on, including registration traffic.
-4. **Arti on iOS** — same, bringing both platforms to parity.
+   via Tor v3 onion service. Razorpay verification lands here.
+3. **Shield Mode on Android** — default-on routing, including registration traffic. Arti spike
+   per D4.
+4. **iOS parity** — the deferred D1 and D3 decisions land here: iOS libsignal, iOS Argon2id, iOS
+   `ColumnAdapter` keys in the Secure Enclave, Tor on iOS.
 5. **Duress password and kill switch** — decoy account, local-first wipe, secondary server-side
-   deletion.
-6. **Security and compliance documentation** — an honest threat model (name real limitations:
-   single-relay jurisdiction risk, network correlation risk), plus documentation supporting a
-   future third-party security audit and production launch.
+   deletion, and Sever.
+6. **Security and compliance documentation** — an honest threat model naming real limitations
+   (single-relay jurisdiction risk, network correlation risk, sealed sender's recipient-side
+   visibility, iOS storage weaker than Android's per D3), plus documentation supporting a future
+   third-party security audit and production launch.
+
+## Testing
+
+D2 removed the fast `jvm()` test path, so:
+
+- **`androidHostTest`** (local JVM) covers everything that needs no native libraries: key
+  hierarchy logic, slot resolution, wire serialisation, `ColumnAdapter` round-trips, Sever state
+  transitions.
+- **`androidDeviceTest`** (emulator) covers libsignal and SQLCipher, which need Android `.so`s.
+- `:wire` and `:server` test as plain JVM modules.
+- Priority security tests: wrong password opens nothing; the duress password opens *only* the
+  decoy; the kill switch leaves the real DB cryptographically unrecoverable; both login slots are
+  always attempted; no plaintext reaches disk.
 
 ## Working with me on this
 
@@ -136,3 +236,14 @@ Work through these phases in order, each should be independently demoable:
   context. Use `/clear` between unrelated work streams rather than letting context accumulate.
 - If a decision here conflicts with something you find in the existing codebase, the codebase
   wins, tell me about the conflict rather than silently picking one.
+- Don't overclaim in code comments, docs, or commit messages. This is a security product headed
+  for third-party audit; a comment that promises more than the code delivers is a defect.
+
+## Still open
+
+1. **Invite/onboarding flow** — not a phase 0/1 blocker; registration is built without invites and
+   gated later. Needs an answer before phase 2 ships publicly.
+2. **Sideload gating vs Play Integrity** — see Monetization. Decision needed at phase 2.
+3. **Server persistence** — Postgres is settled; Exposed vs SQLDelight's Postgres dialect is a
+   minor phase-2 call.
+4. **`minSdk` 26 vs 28** — 28 would make StrongBox a hard guarantee at the cost of older devices.
