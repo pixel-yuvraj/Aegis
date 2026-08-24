@@ -1,0 +1,23 @@
+-- Non-sensitive local metadata only: schema version, migration markers, UI flags.
+--
+-- Nothing in this table may identify the user, a contact, or a conversation. Anything
+-- sensitive belongs in the phase-1 tables as an encrypted BLOB via a ColumnAdapter
+-- (decision D3), so that the iOS build -- which has no SQLCipher -- is still protected.
+CREATE TABLE localMeta (
+    key   TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+get:
+SELECT value FROM localMeta WHERE key = ?;
+
+put:
+INSERT OR REPLACE INTO localMeta(key, value) VALUES (?, ?);
+
+remove:
+DELETE FROM localMeta WHERE key = ?;
+
+-- Used by the kill switch as a best-effort belt-and-braces pass. The real guarantee
+-- is destroying the Keystore alias; see duress/ in phase 5.
+clear:
+DELETE FROM localMeta;

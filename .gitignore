@@ -43,3 +43,5 @@ tor_data/
 *.db-shm
 *.db-wal
 *.sqlite
+# ...but SQLDelight's generated schema files ARE the migration baseline. Keep them.
+!**/sqldelight/**/*.db

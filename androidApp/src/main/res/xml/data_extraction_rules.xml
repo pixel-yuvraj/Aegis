@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Nothing Aegis writes may leave the device through a backup or a device-to-device
+  transfer. `android:allowBackup="false"` covers cloud backup; this file is what covers
+  D2D transfer on API 31+, which allowBackup alone does not reliably opt out of.
+
+  Both sections exclude every domain. There is no "back up everything except X" list here
+  on purpose — an allowlist would silently start including whatever phase 1 adds to disk.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </device-transfer>
+</data-extraction-rules>

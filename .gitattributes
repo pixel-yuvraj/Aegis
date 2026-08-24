@@ -1,0 +1,39 @@
+# Aegis is written on Windows but built on three platforms: Windows (Android dev),
+# macOS (Xcode / iOS), and Linux (the Ktor relay and CI). Line endings are therefore
+# pinned to LF *in the working tree as well as in the repo* — not merely normalised on
+# commit. Native checkout would hand the Windows machine CRLF, and every file it touched
+# would then land on the macOS or Linux hosts as a whole-file rewrite.
+* text=auto eol=lf
+
+# Windows-only scripts are the one exception: cmd.exe needs CRLF.
+gradlew.bat      text eol=crlf
+*.cmd            text eol=crlf
+*.bat            text eol=crlf
+
+# Xcode project files: union-merge, so concurrent additions on different branches
+# concatenate instead of conflicting. Xcode rewrites the file on next open. Review the
+# result — union merge can produce a duplicated entry that is valid but wrong.
+*.pbxproj        text merge=union
+
+# Binary — never diff, never transform.
+*.png            binary
+*.jpg            binary
+*.jpeg           binary
+*.webp           binary
+*.pdf            binary
+*.ttf            binary
+*.otf            binary
+*.jar            binary
+*.aar            binary
+*.klib           binary
+*.so             binary
+*.a              binary
+*.dylib          binary
+*.keystore       binary
+*.jks            binary
+*.p12            binary
+*.xcframework/** binary
+
+# Keep generated and vendored code out of diffs and language statistics.
+**/build/**                       linguist-generated=true
+gradle/wrapper/gradle-wrapper.jar binary linguist-vendored=true

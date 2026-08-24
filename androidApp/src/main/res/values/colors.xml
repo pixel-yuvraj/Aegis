@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Mirrors AegisPalette.Parchment100 / Ink900 from the Compose theme. These exist only so
+      the launch window is already the right colour before Compose draws its first frame;
+      everything after that comes from ColorScheme.kt. Keep the two in step.
+    -->
+    <color name="aegis_window_background">#F6F0E2</color>
+    <color name="aegis_window_background_dark">#16110F</color>
+</resources>

@@ -1,0 +1,46 @@
+# Files Claude Code does not need in context.
+#
+# Keeping this tight matters more here than in a typical project: the security-relevant
+# surface (crypto/, protocol/, storage/, duress/) should not have to compete for context
+# with build output and generated code.
+
+# Build output.
+build/
+*/build/
+.gradle/
+.kotlin/
+local.properties
+
+# Generated code. SQLDelight's interfaces, the Compose resource accessors and the Kotlin
+# framework headers are all derived from sources that ARE in context.
+**/generated/
+**/generatedResources/
+
+# IDE and OS noise.
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Xcode build artefacts (the project file itself stays visible).
+iosApp/build/
+**/xcuserdata/
+**/*.xcworkspace/xcshareddata/
+
+# Binaries and archives.
+*.apk
+*.aab
+*.jar
+*.aar
+*.klib
+*.so
+*.dylib
+*.a
+*.xcframework/
+
+# Never in context, and never on disk in-tree either — see .gitignore.
+*.jks
+*.keystore
+*.pem
+*.key
+tor_data/
