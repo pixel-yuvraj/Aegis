@@ -103,20 +103,20 @@ Verified by actually running it:
   `commonMain`.
 - `:shared:generateCommonMainAegisDatabaseInterface` runs, so SQLDelight codegen works under AGP 9.
 - Merged manifest confirmed to carry `allowBackup="false"`, the extraction rules, and `Theme.Aegis`.
+- **The app runs on-device** — reported by the developer on 2026-08-24. Not observed in-session (the
+  dev host had no AVD at the time), and no screen-by-screen navigation report was recorded, so treat
+  "every placeholder screen renders correctly" as developer-confirmed rather than test-covered.
 
-**Not verified — the app has never been launched.** `adb devices` is empty and
-`emulator -list-avds` returns nothing on the dev machine, so there is no AVD. The Phase 0 criterion
-"themed app navigates all placeholder screens" is **unconfirmed**: the code compiles and packages,
-but no one has looked at it. Create an AVD in Android Studio, then:
+With that, all Phase 0 verification criteria in [PLAN.md](PLAN.md) are met.
 
-```bash
-./gradlew :androidApp:installDebug
-```
-
-Also unverified: nothing iOS has been built. Kotlin/Native iOS targets cannot compile on the
+Unverified: nothing iOS has been built. Kotlin/Native iOS targets cannot compile on the
 Windows dev host — `kotlin.native.ignoreDisabledTargets=true` is set in `gradle.properties` to stop
 them warning on every invocation. First real iOS build is Phase 4, on macOS. There is no `iosApp/`
 Xcode project yet.
+
+There are also **no tests of our own yet** — the scaffold's placeholder tests were deleted and
+nothing replaced them, because Phase 0 added no logic worth testing. The first real tests arrive
+with the Phase 1 key hierarchy, where they are listed as priority security tests in `CLAUDE.md`.
 
 ## Watch out for
 
