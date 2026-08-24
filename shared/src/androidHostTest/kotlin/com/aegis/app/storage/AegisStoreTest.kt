@@ -379,8 +379,11 @@ class AegisStoreTest {
  * turned on here for the same reason the production factory turns them on in `postKey` — SQLite
  * defaults them off per connection, so the `ON DELETE CASCADE` clauses would otherwise do nothing
  * and the cascade test would pass against a schema that does not actually cascade on a device.
+ *
+ * `internal` rather than private to this file because `di.AppGraphTest` needs the same driver, and a
+ * second copy of it would be a second place for the `foreign_keys` pragma to be forgotten.
  */
-private class HostDriverFactory : DriverFactory {
+internal class HostDriverFactory : DriverFactory {
 
     lateinit var driver: SqlDriver
         private set

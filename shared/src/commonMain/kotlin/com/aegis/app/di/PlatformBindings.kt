@@ -1,0 +1,54 @@
+package com.aegis.app.di
+
+import com.aegis.app.crypto.Aead
+import com.aegis.app.crypto.Argon2id
+import com.aegis.app.crypto.KeyVault
+import com.aegis.app.crypto.SlotVaultStorage
+import com.aegis.app.storage.DriverFactory
+
+/**
+ * Everything [AppGraph] cannot build without platform state.
+ *
+ * A plain interface rather than an `expect class`, for two reasons. It keeps [AppGraph] itself in
+ * `commonMain` with no platform dependency, so the graph — including slot resolution and session
+ * lifetime, which are security logic — is testable on the host JVM against the same doubles the
+ * `SlotVault` tests use. And it matches D6: manual constructor DI, one object handed in at startup,
+ * no reflection and no runtime graph for a phase 6 auditor to reason about.
+ *
+ * Each method is called at most once per graph; [AppGraph] holds the results. Implementations should
+ * still be cheap and side-effect-free, because "at most once" is a property of the current graph and
+ * not a contract this interface can enforce.
+ *
+ * There is deliberately **no iOS implementation yet.** iOS Argon2id and the iOS Secure Enclave land
+ * in phase 4 per D1, and a `TODO()`-stubbed bindings object would be a working-looking startup path
+ * that fails at first use. The shape is declared here so phase 4 has a target; the absence of the
+ * implementation is the honest signal that iOS does not start yet.
+ */
+interface PlatformBindings {
+
+    /** The hardware-backed wrapping keys. Android Keystore; Secure Enclave at phase 4. */
+    fun keyVault(): KeyVault
+
+    /** The password KDF. Real Argon2id — never a stand-in, on any platform. */
+    fun argon2id(): Argon2id
+
+    /** AES-256-GCM from the platform provider. */
+    fun aead(): Aead
+
+    /**
+     * Where `slots.bin` lives.
+     *
+     * On Android this must resolve to `Context.noBackupFilesDir`. The manifest already sets
+     * `allowBackup="false"`, so the two are equivalent today; the point is that a later manifest
+     * edit cannot quietly start shipping the wrapped database key to a cloud backup.
+     */
+    fun slotVaultStorage(): SlotVaultStorage
+
+    /**
+     * The database driver factory. SQLCipher on Android, plain SQLite on iOS (D3).
+     *
+     * Returned rather than used directly because a driver is opened per session, keyed by that
+     * session's database key, and the factory outlives any one session.
+     */
+    fun driverFactory(): DriverFactory
+}

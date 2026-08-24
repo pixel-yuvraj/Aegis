@@ -15,20 +15,20 @@ on any other branch, that is a mistake.
 
 ## Where we are
 
-**Phase 0 (Foundation) — complete. Phase 1 — the key hierarchy and local storage are built; the
-rest of Phase 1 is not.**
+**Phase 0 (Foundation) — complete. Phase 1 — the key hierarchy, local storage and the object graph
+are built; the rest of Phase 1 is not.**
 
 | Phase | State |
 |---|---|
 | 0 — Foundation | ✅ Complete |
-| 1 — Identity and core messaging | 🟡 In progress — key hierarchy and storage done, `di/AppGraph` next |
+| 1 — Identity and core messaging | 🟡 In progress — key hierarchy, storage and the object graph done; `:wire` next |
 | 2 — Encrypted relay and onion service | ⬜ Not started |
 | 3 — Shield Mode on Android | ⬜ Not started |
 | 4 — iOS parity | ⬜ Not started |
 | 5 — Duress and kill switch | ⬜ Not started |
 | 6 — Security and compliance docs | ⬜ Not started |
 
-`crypto/`, `duress/` and `storage/` now exist. `net/`, `protocol/`, `di/` and `:wire` do not — they
+`crypto/`, `duress/`, `storage/` and `di/` now exist. `net/`, `protocol/` and `:wire` do not — they
 are planned in `CLAUDE.md`'s module layout but not written.
 
 ## What Phase 0 delivered
@@ -187,19 +187,69 @@ and decoy slots each open their own store.
 **`NativeDriverFactory`** (iosMain) — plain `NativeSqliteDriver`, the D3 asymmetry made explicit in
 one file. It compiles; it has never run.
 
+## What the Phase 1 object graph delivered
+
+D6's manual constructor DI, and the first code that decides where the two files actually live.
+
+**`di/PlatformBindings`** is a plain `interface` in `commonMain`, **not** an `expect class`. That is
+the load-bearing choice in this chunk: an `expect class` would drag `AppGraph` onto the platform
+side of the boundary, and login, session ownership and sign-out are security logic that should be
+testable on the host. As an interface, the graph is common code, `AppGraphTest` substitutes the
+existing doubles, and iOS gets a real implementation at Phase 4 without touching the graph.
+
+There is deliberately **no iOS `PlatformBindings`**. A `TODO()`-stubbed bindings object would be a
+working-looking startup path that fails at first use; the absence is louder.
+
+**`di/AppGraph`** holds the process-lifetime singletons (`KeyVault`, `Argon2id`, `Aead`, `SlotVault`,
+`SlotResolver`) as `lazy` values, plus the current `Session`. Two lifetimes, separated on purpose:
+the singletons hold no plaintext and no unwrapped key, and the `Session` — an open database and its
+derived keys — is the only part that holds key material and the only part `signOut()` ends.
+
+`signIn(opened)` **takes ownership of `opened.databaseKey` and closes it, including when opening the
+database throws.** `SlotResolver` hands back a live root key; that key should stop existing as soon
+as the subkeys derived from it are in place, so a memory dump yields one database's subkeys rather
+than the root of the hierarchy. It also closes any previous session first, so two databases are never
+open at once — which matters most on a duress unlock, where a still-open real store would keep the
+real account's keys live behind the decoy UI.
+
+**`signIn` does not fire the kill switch for `SlotId.DECOY`.** That is Phase 5's work, with its own
+tests. Wiring a partial version in now would produce a login path that looks complete and silently
+is not; until then the duress consequence is unimplemented, not implemented-and-hidden. There is a
+host test asserting the real alias survives a decoy sign-in, so switching this on is a visible change
+to a test rather than a silent one.
+
+**`di/AndroidPlatformBindings`** is the **only** place in the app that decides where `slots.bin` and
+the database live, and it puts both in `noBackupFilesDir`. `slots.bin` holds the only wrapped copy of
+the database key; a backup carrying it is a copy of the account that outlives the device, and
+outlives a kill switch. `allowBackup="false"` already prevents that — this is the second control, so
+one manifest edit cannot undo it silently. It takes `applicationContext`, not the context passed in.
+
+**`AegisApplication`** owns the one graph for the process, registered in the manifest. `Application`
+rather than an Activity-scoped holder because an unlocked session has to survive rotation. Its
+construction touches no key material and performs no I/O — everything inside the graph is `lazy` — so
+a cold start does not read the vault before the user has typed anything. Nothing consumes the graph
+yet: the screens are still Phase 0 placeholders, and this is the seam registration and login plug
+into.
+
 ## Verified vs unverified
 
 Verified by actually running it, this phase:
 
-- `./gradlew :shared:testAndroidHostTest` → **BUILD SUCCESSFUL**, **88 tests, 0 failures, 0 errors**
+- `./gradlew :shared:testAndroidHostTest` → **BUILD SUCCESSFUL**, **97 tests, 0 failures, 0 errors**
   (`PrimitiveVectorTest` 14, `SlotVaultTest` 24, `SlotResolverTest` 12, `AegisStoreTest` 20,
-  `EncryptedColumnTest` 18). Counts read from the JUnit XML, not from the console summary.
+  `EncryptedColumnTest` 18, `AppGraphTest` 9). Counts read from the JUnit XML, not from the console
+  summary.
 - `./gradlew :shared:compileCommonMainKotlinMetadata` → **BUILD SUCCESSFUL**.
 - `./gradlew :androidApp:assembleDebug` → **BUILD SUCCESSFUL**, with `libargon2jni.so` and
   `libargon2native.so` packaged into the APK. That validates the D5 dependency choice at the
   packaging level only, not the correctness level.
+- Merged manifest re-checked after the `di/` work: it carries
+  `android:name="com.aegis.app.AegisApplication"`, `android:allowBackup="false"` and
+  `android:minSdkVersion="28"`.
 - `./gradlew :shared:compileKotlinIosSimulatorArm64` and `:shared:compileKotlinIosArm64` →
-  **BUILD SUCCESSFUL**, both producing real klib IR including `package_com.aegis.app.crypto`.
+  **BUILD SUCCESSFUL**, both producing real klib IR including `package_com.aegis.app.crypto`. Still
+  true after `di/` landed, which is the check that `AppGraph` stayed platform-free — it compiles for
+  iOS despite there being no iOS `PlatformBindings`.
 - `./gradlew :shared:compileAndroidDeviceTest` → **BUILD SUCCESSFUL**, all four suites. Compiled
   only; none has ever been executed. See below. (Note: `compileAndroidDeviceTestSources` is *not*
   this task — it is the source-generation aggregate and reports `UP-TO-DATE` without compiling
@@ -213,6 +263,15 @@ the five sensitive plaintext values appears in any stored blob, and a *different
 derived column key fails to decrypt a row this store wrote — with the correct key re-reading it
 afterwards, so the test cannot pass for the wrong reason. `EncryptedColumnTest` flips **every byte**
 of a ciphertext in turn, so nonce, body and tag are each proven authenticated rather than sampled.
+
+`AppGraphTest` covers the login path end to end against the doubles: constructing the graph builds
+nothing; the real password opens a real session whose store is usable; the duress password opens a
+decoy session and leaves the real Keystore alias intact; a wrong password produces `Rejected` and no
+session; `signIn` closes the database key it was handed; a second `signIn` closes the first session's
+store; `signOut` is idempotent; a driver failure still consumes the key and leaves no session (matched
+on the exception *message*, because closing the key throws the same type and a bare type assertion
+would pass if `signIn` had failed for the opposite reason); and the singletons are built exactly once
+while the driver factory is asked for once per session.
 
 Verified in Phase 0 and still true:
 
@@ -229,6 +288,15 @@ two emulators exchanging messages, which needs the storage, protocol and relay w
 
 ### Unverified, and it matters
 
+- **`AndroidPlatformBindings` is covered by no test at all.** It is the one file that decides the two
+  `noBackupFilesDir` paths, and every assertion about the graph is against `FakeBindings` instead. So
+  "`slots.bin` and the database are in `noBackupFilesDir`" is currently true by reading four lines of
+  code, not by observation. `SqlCipherStoreDeviceTest` checks the database half for a
+  `SqlCipherDriverFactory` it constructs itself; nothing checks that the *bindings* wire it that way,
+  and nothing checks the `slots.bin` path. A device test over this class is owed.
+- **Nothing on the app side consumes `AppGraph` yet.** `AegisApplication` builds it and the
+  placeholder screens ignore it, so the login path has been exercised by `AppGraphTest` and never by
+  a running app. `isProvisioned()` has never gated a screen.
 - **The four device suites have never been run.** `Argon2idDeviceTest`, `KeyVaultDeviceTest`,
   `SlotVaultDeviceTest` and `SqlCipherStoreDeviceTest` compile, but `adb devices` was empty for the
   whole of this phase, so **the real Android Keystore, the real Argon2id, the real SQLCipher and the
@@ -310,11 +378,11 @@ of our own.
   migration on the assumption that something checks it.
 - `App.kt` is now a four-line composable: `AegisTheme { AegisApp() }`. Screens live under
   `ui/screens/`, not in `App.kt`.
-- **`slots.bin` must be written to `Context.noBackupFilesDir`, not `filesDir`.** The storage
-  interface takes the directory from the caller, and nothing wires it up yet — that happens with
-  `di/AppGraph`. `allowBackup="false"` already makes the two equivalent today; `noBackupFilesDir`
-  means a later manifest change cannot quietly start shipping the wrapped key to a cloud backup.
-  Reasoning is in `SlotVaultStorage.android.kt`'s KDoc.
+- **`slots.bin` must be written to `Context.noBackupFilesDir`, not `filesDir`.** Now wired, in
+  `AndroidPlatformBindings` and nowhere else — the storage interface still takes the directory from
+  the caller, so that is the single call site to check. `allowBackup="false"` already makes the two
+  equivalent today; `noBackupFilesDir` means a later manifest change cannot quietly start shipping
+  the wrapped key to a cloud backup. Reasoning is in `SlotVaultStorage.android.kt`'s KDoc.
 - **The record layout is frozen once a build ships.** `Argon2Params` and `KEK_SIZE` are inside the
   associated data and Argon2 mixes the requested tag length into the derivation, so changing either
   invalidates every existing record. Changing the layout needs a format-version bump and a migration
@@ -329,17 +397,23 @@ of our own.
   test that opens and closes a store proves nothing and leaves no database behind. The device suite's
   `openAndTouch()` helper exists for exactly this; any new test that asserts on the *file* has to
   force a query first.
+- **`AppGraph` is not thread-safe, and deliberately does not pretend to be.** `signIn`/`signOut`
+  mutate `session` and must be called from one thread. A lock would imply the session can be swapped
+  underneath a screen that is reading from it, which is not a situation this app should have. Unlock
+  itself is slow — Argon2id, once per slot — so the *caller* has to move `SlotResolver.unlock` off the
+  main thread and hand the `UnlockOutcome` back before calling `signIn`. Nothing enforces this yet
+  because nothing calls it yet; whoever writes the login screen owns it.
 
 ## Next: the rest of Phase 1
 
-The key hierarchy and local storage are done. Remaining, in order:
+The key hierarchy, local storage and the object graph are done. Remaining, in order:
 
 1. **Run the device suites** on a physical device — the highest-value outstanding item, since it is
    the only thing that turns the hardware *and now the SQLCipher* claims above from documentation
    into verification.
-2. `di/AppGraph` (D6), which is where `slots.bin` and the database file finally get their
-   `noBackupFilesDir` paths from a real `Context` instead of a caller-supplied one.
-3. `:wire` module (D7), then `protocol/` and libsignal, then registration/login and
+2. `:wire` module (D7) — DTOs and kotlinx.serialization only, targeting android/ios/jvm so `:server`
+   can share it.
+3. `protocol/` and libsignal, then registration/login (the first real consumer of `AppGraph`) and
    sender-certificate issuance.
 
 ## Open decisions needing the user

@@ -216,13 +216,16 @@ Work through these phases in order, each should be independently demoable.
 
 0. **Foundation** — *done*. Scaffold stripped, Android+iOS targets only, theme and branding,
    navigation skeleton across all destinations, SQLDelight verified under AGP 9.
-1. **Identity and core messaging** — *in progress*. The key hierarchy (D5, D9) and local storage (D3)
-   are **built**: `crypto/` primitives, the two-slot `SlotVault` over a fixed-size `slots.bin`,
-   `duress/SlotResolver`, and `storage/` — the five-table SQLDelight schema, `EncryptedTextColumn` +
-   `BlindIndex` adapters keyed by `DatabaseKey.columnKey`, the SQLCipher Android driver and the plain
-   native iOS one — with 88 passing `androidHostTest`s. The four `androidDeviceTest` suites compile
-   but have **never been run** — no device was available — so the real Keystore, the real Argon2id and
-   the real SQLCipher are unverified. Next: `di/AppGraph`, then `:wire`, then libsignal E2E messaging,
+1. **Identity and core messaging** — *in progress*. The key hierarchy (D5, D9), local storage (D3) and
+   the object graph (D6) are **built**: `crypto/` primitives, the two-slot `SlotVault` over a
+   fixed-size `slots.bin`, `duress/SlotResolver`, `storage/` — the five-table SQLDelight schema,
+   `EncryptedTextColumn` + `BlindIndex` adapters keyed by `DatabaseKey.columnKey`, the SQLCipher
+   Android driver and the plain native iOS one — and `di/` — `AppGraph` over a `PlatformBindings`
+   interface, `AndroidPlatformBindings` as the only place that resolves the `noBackupFilesDir` paths,
+   and `AegisApplication` owning one graph per process. 97 passing `androidHostTest`s. The four
+   `androidDeviceTest` suites compile but have **never been run** — no device was available — so the
+   real Keystore, the real Argon2id and the real SQLCipher are unverified, and `AndroidPlatformBindings`
+   is covered by nothing. No UI consumes the graph yet. Next: `:wire`, then libsignal E2E messaging,
    sealed sender with certificate issuance, and registration with phone/ID verification.
 2. **Encrypted relay and onion service** — Ktor relay with encrypted message storage, exposed
    via Tor v3 onion service. Razorpay verification lands here.
@@ -242,10 +245,11 @@ Work through these phases in order, each should be independently demoable.
 D2 removed the fast `jvm()` test path, so:
 
 - **`androidHostTest`** (local JVM) covers everything that needs no native libraries: key
-  hierarchy logic, slot resolution, wire serialisation, `ColumnAdapter` round-trips, Sever state
-  transitions. It also carries schema validation, because SQLDelight's own `verifyMigrations` task
-  cannot run on the Windows dev host — root cause in `shared/build.gradle.kts`, and migrations are
-  consequently unchecked.
+  hierarchy logic, slot resolution, login and session ownership (`AppGraph`, which is why
+  `PlatformBindings` is an interface and not an `expect class`), wire serialisation, `ColumnAdapter`
+  round-trips, Sever state transitions. It also carries schema validation, because SQLDelight's own
+  `verifyMigrations` task cannot run on the Windows dev host — root cause in
+  `shared/build.gradle.kts`, and migrations are consequently unchecked.
 - **`androidDeviceTest`** (emulator) covers libsignal and SQLCipher, which need Android `.so`s.
 - `:wire` and `:server` test as plain JVM modules.
 - Priority security tests: wrong password opens nothing; the duress password opens *only* the

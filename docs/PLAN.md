@@ -102,6 +102,23 @@ DBK_slot (32B CSPRNG, created at registration)
 - **Not built:** attachments. There is no attachment table yet, so "attachment metadata" above is
   still a plan, not a thing with a `ColumnAdapter` on it.
 
+### Object graph (D6)
+
+Not in the original plan text, which left D6 to the decisions register; recorded here because it is
+Phase 1 work and it fixes the boundary the rest of the phase plugs into.
+
+- `di/AppGraph` in `commonMain`, built once at startup, holding the process-lifetime singletons as
+  `lazy` values plus the current `Session`. No Koin, no Hilt, no reflection.
+- `di/PlatformBindings` is a plain **interface**, not an `expect class`, so `AppGraph` stays common
+  code and login/session logic is host-testable. `AndroidPlatformBindings` implements it; there is
+  deliberately no iOS implementation until Phase 4, rather than a `TODO()` stub that would look like
+  a working startup path.
+- `AndroidPlatformBindings` is the only place that resolves the `slots.bin` and database paths, both
+  to `noBackupFilesDir`.
+- `signIn` takes ownership of the `DatabaseKey` handed back by `SlotResolver` and closes it, including
+  on failure, and closes any previous session first.
+- **Deferred to Phase 5:** `signIn` does *not* fire the kill switch on a decoy unlock. See phase 5.
+
 ### Protocol
 
 - `expect interface SignalProtocolEngine` in `protocol/`, plus `IdentityKeyStore`, `PreKeyStore`,
