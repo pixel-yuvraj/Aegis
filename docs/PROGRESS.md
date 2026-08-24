@@ -15,21 +15,21 @@ on any other branch, that is a mistake.
 
 ## Where we are
 
-**Phase 0 (Foundation) — complete. Phase 1 — the key hierarchy, local storage and the object graph
-are built; the rest of Phase 1 is not.**
+**Phase 0 (Foundation) — complete. Phase 1 — the key hierarchy, local storage, the object graph and
+the wire contract are built; libsignal and registration are not.**
 
 | Phase | State |
 |---|---|
 | 0 — Foundation | ✅ Complete |
-| 1 — Identity and core messaging | 🟡 In progress — key hierarchy, storage and the object graph done; `:wire` next |
+| 1 — Identity and core messaging | 🟡 In progress — key hierarchy, storage, object graph and `:wire` done; libsignal + registration next |
 | 2 — Encrypted relay and onion service | ⬜ Not started |
 | 3 — Shield Mode on Android | ⬜ Not started |
 | 4 — iOS parity | ⬜ Not started |
 | 5 — Duress and kill switch | ⬜ Not started |
 | 6 — Security and compliance docs | ⬜ Not started |
 
-`crypto/`, `duress/`, `storage/` and `di/` now exist. `net/`, `protocol/` and `:wire` do not — they
-are planned in `CLAUDE.md`'s module layout but not written.
+`crypto/`, `duress/`, `storage/`, `di/` and the `:wire` module now exist. `net/` and `protocol/` do
+not — they are planned in `CLAUDE.md`'s module layout but not written.
 
 ## What Phase 0 delivered
 
@@ -231,7 +231,64 @@ a cold start does not read the vault before the user has typed anything. Nothing
 yet: the screens are still Phase 0 placeholders, and this is the seam registration and login plug
 into.
 
-## Verified vs unverified
+## What the Phase 1 wire module delivered
+
+D7's `:wire` — the client/server vocabulary, as `@Serializable` data classes and nothing else.
+
+**Four targets, and why that is the point.** `jvm()` alongside android and the two iOS targets is the
+whole reason this is a separate module: D2 removed `jvm()` from `:shared`, so `:server` cannot depend
+on `:shared`, and hand-copying a parallel set of DTOs into the relay is how client and server drift.
+One dependency (`kotlinx-serialization-json`), no crypto, no storage, no platform code, **no
+`expect`** — which is what lets it target four platforms with zero `actual`s and lets a reviewer read
+the entire relay contract without touching a keystore.
+
+**`WireJson` is the one configuration both sides use**, shared rather than constructed per call site,
+because a client that tolerates a field the server rejects is a bug that only appears between two
+versions in production. `ignoreUnknownKeys = false` is the parser's share of input validation — it
+makes "the server ignored a field I sent" impossible, at the accepted cost that new request fields
+need a default *and* a server-first rollout. `encodeDefaults = true` so what is on the wire is what
+the sender meant, rather than the receiver filling defaults in from its own copy of the class.
+
+**Binary fields are base64, not JSON number arrays.** `Base64ByteArraySerializer` over
+`kotlin.io.encoding.Base64.Default` (strict RFC 4648 — it throws on a bad character rather than
+skipping it, which `Base64.Mime` would). The built-in `ByteArray` serializer costs 3–4× on the wire,
+and the biggest field here is a sealed-sender envelope over Tor.
+
+**`WireError` has no free-text field, deliberately.** A `message` string is where server knowledge
+leaks — "no such user" versus "wrong password" turns login into a username-existence oracle, which
+for these users means confirming a specific person holds an Aegis account. `ErrorCode` is coarse on
+purpose: `UNAUTHENTICATED` covers unknown account, wrong password, wrong recovery code, expired token
+and revoked token, and `INVALID_REQUEST` covers every malformed-input case without breaking down
+which. Same reasoning as `SlotResolver`'s single generic failure. A test asserts the descriptor has
+exactly `code` and `retryAfterSeconds`, so adding a `message` field breaks a test rather than passing
+review.
+
+`RegistrationRequest` is the one endpoint that *is* a username oracle, unavoidably — the user has to
+be told a name is taken. Confining the oracle to that endpoint is why login does not distinguish, and
+it is the endpoint to rate-limit hardest.
+
+**`passwordAuthenticator`, not the password.** The field is opaque bytes with a written invariant: a
+client must not put the password here, and must not put anything here from which the local KEK is
+derivable. If the server ever held material the D5 KEK can be recomputed from, a compromised relay
+plus a seized device would be full plaintext recovery. The derivation itself is deliberately
+**unspecified** — it belongs to `crypto/`, which has not built it — so the wire format names the
+invariant without pinning the mechanism. See "Open decisions": the invariant is a proposal awaiting
+the developer's confirmation, not a settled protocol.
+
+**`SenderCertificateRequest`/`Response` exist now**, per CLAUDE.md ("build the issuance endpoint in
+phase 1, not phase 2"), because a certificate the client cannot obtain is a sealed-sender path that
+looks finished and is not. The request body is intentionally empty and intentionally a *named type*
+rather than "no body", so the endpoint can grow a device id without a bodyless→bodied wire break.
+
+**`IdDocumentSubmission` is a separate request in a separate file**, which is what makes the
+compliance boundary something a reviewer can see rather than something a comment claims — nothing in
+that file is referenced by any messaging DTO.
+
+**Deliberately not modelled yet**, each because another library or an open decision owns the shape:
+prekey bundles and the sealed-sender envelope (libsignal's `UnidentifiedSenderMessage`, landing with
+`protocol/`), the phone-number OTP challenge, and invite/approval gating (open decision #1).
+
+
 
 Verified by actually running it, this phase:
 
@@ -254,6 +311,13 @@ Verified by actually running it, this phase:
   only; none has ever been executed. See below. (Note: `compileAndroidDeviceTestSources` is *not*
   this task — it is the source-generation aggregate and reports `UP-TO-DATE` without compiling
   Kotlin, which is easy to mistake for a passing compile.)
+- `./gradlew :wire:jvmTest` → **BUILD SUCCESSFUL**, **12 tests, 0 failures, 0 errors**
+  (`WireFormatTest`). Count read from the JUnit XML.
+- `./gradlew :wire:compileKotlinIosSimulatorArm64 :wire:compileKotlinIosArm64 :wire:compileAndroidMain`
+  → **BUILD SUCCESSFUL**. So all four `:wire` targets compile and the module needs no `actual`s, as
+  intended.
+- `kotlin.io.encoding.Base64` needs **no `@OptIn(ExperimentalEncodingApi::class)`** under Kotlin
+  2.4.10 — established by the compile succeeding without it, not assumed.
 
 What `AegisStoreTest` establishes, since it is standing in for a build task that cannot run here
 (see "Watch out for"): the schema is valid SQL against a real SQLite database, every generated query
@@ -297,6 +361,26 @@ two emulators exchanging messages, which needs the storage, protocol and relay w
 - **Nothing on the app side consumes `AppGraph` yet.** `AegisApplication` builds it and the
   placeholder screens ignore it, so the login path has been exercised by `AppGraphTest` and never by
   a running app. `isProvisioned()` has never gated a screen.
+- **`:wire` has no consumer, so nothing has exercised its reason for existing.** Neither `:shared` nor
+  `:server` depends on it — `:server` does not exist, and `:shared` gets the dependency when `net/`
+  needs it. What is verified is that the module compiles for all four targets and round-trips its own
+  DTOs; what is *not* verified is that a jvm-capable producer resolves cleanly into the android/ios-only
+  `:shared`, or that a real Ktor client and a real Ktor server agree on these types. The
+  `ignoreUnknownKeys = false` cost — a new request field breaking older servers — has likewise never
+  been paid, because there is no deployed server to break.
+- **No DTO here has been validated against libsignal's actual encodings.** `identityPublicKey` and
+  `senderCertificate` are `ByteArray` fields that :wire carries and never parses, and libsignal has
+  not been wired in yet, so nothing has confirmed that what the relay will be handed is what
+  libsignal produces. That check arrives with `protocol/`.
+- **Registration as modelled does not verify the phone number.** There is no OTP challenge/response
+  pair, so a caller *asserts* a number rather than proving it. A real gap, not an oversight; it lands
+  with the registration handler.
+- **`IdDocumentSubmission` sends the document plaintext to the relay** (inside the onion service's
+  transport encryption), so the messaging server process holds a decrypted identity document in
+  memory before it reaches the compliance vault. The better shape — client-side encryption to a
+  compliance public key whose private half the messaging server does not hold — needs the vault's key
+  management designed first, and is a wire change to that one request. Recorded in the DTO's KDoc too.
+  Do not describe the compliance vault as "the relay cannot read ID documents"; today it can.
 - **The four device suites have never been run.** `Argon2idDeviceTest`, `KeyVaultDeviceTest`,
   `SlotVaultDeviceTest` and `SqlCipherStoreDeviceTest` compile, but `adb devices` was empty for the
   whole of this phase, so **the real Android Keystore, the real Argon2id, the real SQLCipher and the
@@ -403,25 +487,57 @@ of our own.
   itself is slow — Argon2id, once per slot — so the *caller* has to move `SlotResolver.unlock` off the
   main thread and hand the `UnlockOutcome` back before calling `signIn`. Nothing enforces this yet
   because nothing calls it yet; whoever writes the login screen owns it.
+- **A new `:wire` DTO file with a `ByteArray` field must carry
+  `@file:UseSerializers(Base64ByteArraySerializer::class)`.** Forgetting it is silent: the class still
+  serialises, still round-trips against itself, and only fails against a peer that got it right — as a
+  JSON number array where the peer expects base64. `WireFormatTest` asserts base64 for a field in
+  every DTO file for exactly this reason; when you add a DTO file with a binary field, add a case to
+  the test. This is written on `Base64ByteArraySerializer`'s KDoc as a ⚠️ too.
+- **Do not add a free-text field to `WireError`.** A `message`/`detail` string reverses the
+  no-leak decision that is the whole point of the type (login would become a username oracle). A test
+  pins the descriptor to exactly `code` and `retryAfterSeconds`; if you genuinely need to say more,
+  it goes in the server's own log, not on the wire.
+- **The `kotlinSerialization` plugin version tracks `kotlin` in the catalog**, because it is the
+  Kotlin compiler plugin and a mismatch fails at configuration time. It is `version.ref = "kotlin"`
+  in `libs.versions.toml`, so bumping Kotlin moves it automatically — unlike the buildscript force in
+  Phase 0's watch-out, this one does not need a manual second edit.
 
 ## Next: the rest of Phase 1
 
-The key hierarchy, local storage and the object graph are done. Remaining, in order:
+The key hierarchy, local storage, the object graph and the wire contract are done. Remaining, in
+order:
 
 1. **Run the device suites** on a physical device — the highest-value outstanding item, since it is
-   the only thing that turns the hardware *and now the SQLCipher* claims above from documentation
-   into verification.
-2. `:wire` module (D7) — DTOs and kotlinx.serialization only, targeting android/ios/jvm so `:server`
-   can share it.
-3. `protocol/` and libsignal, then registration/login (the first real consumer of `AppGraph`) and
-   sender-certificate issuance.
+   the only thing that turns the hardware *and* the SQLCipher claims above from documentation into
+   verification.
+2. `protocol/` and libsignal — the `SignalProtocolEngine` `expect`, the libsignal store
+   implementations over `AegisStore`, and the prekey-bundle and sealed-sender-envelope DTOs that were
+   deliberately left out of `:wire` because libsignal dictates their shape. `:shared` picks up
+   `api(project(":wire"))` here, which is also the first real test that a jvm-capable producer
+   resolves into an android/ios-only consumer.
+3. **Registration and login** — the first real consumer of `AppGraph`, over the `:wire` DTOs, plus
+   sender-certificate issuance on the relay side.
 
 ## Open decisions needing the user
 
-Carried from `CLAUDE.md` → "Still open". None of these block the rest of Phase 1:
+Carried from `CLAUDE.md` → "Still open", plus two raised by the `:wire` work:
 
-1. **Invite/onboarding flow** — needed before Phase 2 ships publicly.
+1. **Invite/onboarding flow** — needed before Phase 2 ships publicly. `RegistrationRequest` is built
+   without it and grants a session immediately on success; the decision adds a field there and a
+   pending state to the response.
 2. **Sideload gating vs Play Integrity** — genuine tension; decide at Phase 2.
 3. **Exposed vs SQLDelight Postgres dialect** for the relay — minor, Phase 2.
+4. **The `passwordAuthenticator` invariant — proposed, not confirmed.** `:wire` sends the relay an
+   opaque derived value rather than the password, on the stated rule that nothing the server receives
+   may be material the local D5 KEK can be recomputed from; otherwise a compromised relay plus a
+   seized device is full plaintext recovery. The alternative — ship the password and let the server
+   do Argon2id — is simpler and is how most apps do it, and it is the wrong trade for this threat
+   model. Built the secure way because it is the safe default and because the wire cost of reversing
+   is nil (the field is opaque bytes either way); the *derivation* is deliberately unspecified and
+   still open. Flag if you want it the other way before `crypto/` pins it.
+5. **Whether the relay should ever see a plaintext ID document.** See the unverified list. Today it
+   does. Client-side encryption to a compliance-vault key is the better answer and needs that vault's
+   key management designed, so it is a Phase 2 decision — but it must be a *decision*, not a default
+   that survives because nobody looked.
 
 Settled since the last revision: **`minSdk` is 28** (developer decision, start of Phase 1).

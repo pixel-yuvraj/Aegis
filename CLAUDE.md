@@ -216,17 +216,21 @@ Work through these phases in order, each should be independently demoable.
 
 0. **Foundation** — *done*. Scaffold stripped, Android+iOS targets only, theme and branding,
    navigation skeleton across all destinations, SQLDelight verified under AGP 9.
-1. **Identity and core messaging** — *in progress*. The key hierarchy (D5, D9), local storage (D3) and
-   the object graph (D6) are **built**: `crypto/` primitives, the two-slot `SlotVault` over a
-   fixed-size `slots.bin`, `duress/SlotResolver`, `storage/` — the five-table SQLDelight schema,
-   `EncryptedTextColumn` + `BlindIndex` adapters keyed by `DatabaseKey.columnKey`, the SQLCipher
-   Android driver and the plain native iOS one — and `di/` — `AppGraph` over a `PlatformBindings`
-   interface, `AndroidPlatformBindings` as the only place that resolves the `noBackupFilesDir` paths,
-   and `AegisApplication` owning one graph per process. 97 passing `androidHostTest`s. The four
-   `androidDeviceTest` suites compile but have **never been run** — no device was available — so the
-   real Keystore, the real Argon2id and the real SQLCipher are unverified, and `AndroidPlatformBindings`
-   is covered by nothing. No UI consumes the graph yet. Next: `:wire`, then libsignal E2E messaging,
-   sealed sender with certificate issuance, and registration with phone/ID verification.
+1. **Identity and core messaging** — *in progress*. The key hierarchy (D5, D9), local storage (D3),
+   the object graph (D6) and the wire contract (D7) are **built**: `crypto/` primitives, the two-slot
+   `SlotVault` over a fixed-size `slots.bin`, `duress/SlotResolver`, `storage/` — the five-table
+   SQLDelight schema, `EncryptedTextColumn` + `BlindIndex` adapters keyed by `DatabaseKey.columnKey`,
+   the SQLCipher Android driver and the plain native iOS one — `di/` — `AppGraph` over a
+   `PlatformBindings` interface, `AndroidPlatformBindings` as the only place that resolves the
+   `noBackupFilesDir` paths, and `AegisApplication` owning one graph per process — and `:wire`:
+   strict `WireJson`, base64 binary fields, a deliberately message-less `WireError`, and the
+   registration / login / recovery / sender-certificate / ID-document DTOs. 97 passing
+   `androidHostTest`s and 12 passing `:wire:jvmTest`s. The four `androidDeviceTest` suites compile but
+   have **never been run** — no device was available — so the real Keystore, the real Argon2id and the
+   real SQLCipher are unverified, and `AndroidPlatformBindings` is covered by nothing. No UI consumes
+   the graph yet, and nothing consumes `:wire` yet. Next: libsignal E2E messaging (which brings the
+   prekey and sealed-sender-envelope DTOs `:wire` deliberately left out), then registration with
+   phone/ID verification and sender-certificate issuance.
 2. **Encrypted relay and onion service** — Ktor relay with encrypted message storage, exposed
    via Tor v3 onion service. Razorpay verification lands here.
 3. **Shield Mode on Android** — default-on routing, including registration traffic. Arti spike
@@ -290,3 +294,14 @@ D2 removed the fast `jvm()` test path, so:
 5. **`cipher_memory_security`** — SQLCipher's pragma for locking and zeroing its own page memory is
    off and unmeasured. It matters against a seized *running* device and costs throughput. Owed a
    decision, with a measurement, before phase 6. Same category as item 4.
+6. **The `passwordAuthenticator` invariant** — `:wire` sends the relay an opaque derived value, never
+   the password, on the rule that the server must hold nothing the local D5 KEK can be recomputed
+   from (else compromised relay + seized device = full plaintext). Built the secure way as the safe
+   default since reversing it costs nothing on the wire; the derivation is unspecified until `crypto/`
+   pins it. Confirm the direction, or say if you want server-side Argon2id over the raw password
+   instead. Detail in `docs/PROGRESS.md` → "Open decisions".
+7. **Plaintext ID document at the relay** — `IdDocumentSubmission` as modelled reaches the messaging
+   server as plaintext (inside Tor) before the compliance vault encrypts it, so there is a moment the
+   relay process holds a decrypted document. Client-side encryption to a compliance-vault key is the
+   stronger shape and needs that vault's key management designed first — a phase-2 decision, flagged
+   so it is decided rather than defaulted.
