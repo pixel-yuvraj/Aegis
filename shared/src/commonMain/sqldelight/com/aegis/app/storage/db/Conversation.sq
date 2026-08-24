@@ -1,0 +1,42 @@
+import kotlin.Boolean;
+
+-- A one-to-one conversation. One per contact for now; groups are a UI placeholder in this build
+-- phase and will need this table's `contactId` to become nullable behind a migration.
+--
+-- `shieldMode` is a **presentation** flag, not a transport switch. Tor is default-on for all
+-- traffic (see CLAUDE.md), so this does not decide whether a message goes over Tor. What it does
+-- decide is whether push notifications are suppressed for this conversation in favour of polling
+-- over the existing circuit, because push is a metadata side-channel Tor does not cover. Do not
+-- let a comment or a UI string imply that turning this off sends traffic in the clear.
+CREATE TABLE conversation (
+    id         TEXT NOT NULL PRIMARY KEY,
+    contactId  TEXT NOT NULL UNIQUE REFERENCES contact(id) ON DELETE CASCADE,
+    shieldMode INTEGER AS Boolean NOT NULL DEFAULT 1,
+    createdAt  INTEGER NOT NULL,
+    lastReadAt INTEGER
+);
+
+selectAll:
+SELECT * FROM conversation ORDER BY createdAt DESC;
+
+selectById:
+SELECT * FROM conversation WHERE id = ?;
+
+selectByContact:
+SELECT * FROM conversation WHERE contactId = ?;
+
+insert:
+INSERT INTO conversation(id, contactId, shieldMode, createdAt, lastReadAt)
+VALUES (?, ?, ?, ?, NULL);
+
+setShieldMode:
+UPDATE conversation SET shieldMode = ? WHERE id = ?;
+
+setLastReadAt:
+UPDATE conversation SET lastReadAt = ? WHERE id = ?;
+
+delete:
+DELETE FROM conversation WHERE id = ?;
+
+deleteAll:
+DELETE FROM conversation;

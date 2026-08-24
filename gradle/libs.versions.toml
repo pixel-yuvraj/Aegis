@@ -25,6 +25,7 @@ junit = "4.13.2"
 kotlin = "2.4.10"
 kotlinx-coroutines = "1.11.0"
 material3 = "1.11.0-alpha07"
+sqlcipher = "4.9.0"
 sqldelight = "2.1.0"
 
 [libraries]
@@ -61,6 +62,20 @@ sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sq
 sqldelight-coroutines = { module = "app.cash.sqldelight:coroutines-extensions", version.ref = "sqldelight" }
 sqldelight-androidDriver = { module = "app.cash.sqldelight:android-driver", version.ref = "sqldelight" }
 sqldelight-nativeDriver = { module = "app.cash.sqldelight:native-driver", version.ref = "sqldelight" }
+
+# JDBC driver, androidHostTest only. This is how the schema and the ColumnAdapters get exercised
+# against a real SQLite database on the host: it bundles org.xerial:sqlite-jdbc, which extracts and
+# loads a native library, and that works in a Gradle test JVM (which inherits the environment)
+# though not in a Gradle worker daemon (which does not — see the sqldelight block in
+# shared/build.gradle.kts). Never a production dependency: no source set but androidHostTest.
+sqldelight-sqliteDriver = { module = "app.cash.sqldelight:sqlite-driver", version.ref = "sqldelight" }
+
+# Whole-file encryption for the Android database, layered under the ColumnAdapter AEAD (D3).
+# `sqlcipher-android` is the 4.x artifact with package net.zetetic.database.sqlcipher and its own
+# bundled SQLite; the older `android-database-sqlcipher` shadows the framework's android.database
+# classes and is not what we want. Android only — there is no Kotlin/Native build, which is the
+# whole reason D3 puts column-level AEAD on both platforms rather than relying on this.
+sqlcipher-android = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

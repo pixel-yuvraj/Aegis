@@ -92,9 +92,15 @@ DBK_slot (32B CSPRNG, created at registration)
 - SQLDelight schema in `storage/`; sensitive columns (message body, contact name, attachment
   metadata) typed as encrypted BLOBs through `ColumnAdapter`s, so the schema is identical on
   both platforms per D3.
-- `expect fun createDriver(key: DbKey): SqlDriver` → Android actual wraps `sqlcipher-android`
-  4.9.0, with `PRAGMA secure_delete = ON`.
+- ~~`expect fun createDriver(key: DbKey): SqlDriver`~~ → **built as a plain
+  `interface DriverFactory { fun open(sqlCipherKey: ByteArray): SqlDriver }`** in `commonMain`, with
+  `SqlCipherDriverFactory` (androidMain) and `NativeDriverFactory` (iosMain) implementing it. Not an
+  `expect fun`: D6 is constructor DI, so the factory is passed to `AegisStore.open` and a test can
+  substitute one — which is what makes the schema and the adapters host-testable at all. Android sets
+  `PRAGMA secure_delete = ON` and `PRAGMA foreign_keys = ON` in a `SQLiteDatabaseHook.postKey`.
 - Hold `DBK` in memory no longer than needed; zero the byte arrays after use.
+- **Not built:** attachments. There is no attachment table yet, so "attachment metadata" above is
+  still a plan, not a thing with a `ColumnAdapter` on it.
 
 ### Protocol
 

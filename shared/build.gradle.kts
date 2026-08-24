@@ -48,6 +48,7 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
             implementation(libs.sqldelight.androidDriver)
+            implementation(libs.sqlcipher.android)
             implementation(libs.argon2kt)
         }
         commonMain.dependencies {
@@ -74,6 +75,7 @@ kotlin {
         // and the kotlin DSL generates no convention accessor for it.
         getByName("androidHostTest").dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.sqldelight.sqliteDriver)
         }
         // Emulator/device tests, for the two boundaries a host JVM cannot cross: the real Android
         // Keystore and argon2kt's native library. Nothing here is a duplicate of the host tests —
@@ -94,8 +96,32 @@ sqldelight {
         create("AegisDatabase") {
             packageName.set("com.aegis.app.storage.db")
             srcDirs.setFrom("src/commonMain/sqldelight")
-            // TODO(phase 1): generateSchemaFile + verifyMigrations once the real schema
-            // lands and there is a baseline .db to verify numbered .sqm migrations against.
+            generateAsync.set(false)
+            deriveSchemaFromMigrations.set(false)
+            // Schema-file emission and migration verification are OFF, and not by preference.
+            //
+            // Both tasks run in a Gradle worker daemon and open a real SQLite database through
+            // org.xerial:sqlite-jdbc. Gradle 9.1 starts worker daemons with a sanitized environment
+            // on Windows — the worker's own java.library.path comes out as
+            // "<jdk>\bin;C:\WINDOWS\Sun\Java\bin;C:\WINDOWS\system32;C:\WINDOWS;." with no PATH
+            // entries — so TEMP is unset, Windows GetTempPath falls back to C:\WINDOWS, and
+            // sqlite-jdbc fails to extract its native library there with AccessDeniedException on
+            // C:\WINDOWS\sqlite-<uuid>-sqlitejdbc.dll.lck. It then falls through to
+            // System.loadLibrary("sqlitejdbc"), which is not on that path either, and the task dies
+            // with UnsatisfiedLinkError on NativeDB._open_utf8.
+            //
+            // There is no supported fix from here: SqlDelightWorkerTask calls
+            // workerExecutor.processIsolation { it.classpath.from(classpath) } and exposes no
+            // forkOptions, so org.sqlite.tmpdir cannot be set on the worker JVM. Daemon-level
+            // -D flags and JAVA_TOOL_OPTIONS were both tried and reach the daemon, not the worker.
+            //
+            // What replaces the lost coverage: AegisStoreTest in androidHostTest creates this
+            // schema against a real SQLite database through JdbcSqliteDriver, in a Gradle test JVM
+            // that does inherit the environment. That covers "the schema is valid SQL and the
+            // adapters round-trip". It does not cover migrations, of which there are none yet —
+            // when the first .sqm lands, either revisit this (a newer SQLDelight may expose
+            // forkOptions) or assert AegisDatabase.Schema.migrate() in that same test.
+            verifyMigrations.set(false)
         }
     }
 }

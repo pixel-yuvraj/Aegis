@@ -216,11 +216,13 @@ Work through these phases in order, each should be independently demoable.
 
 0. **Foundation** — *done*. Scaffold stripped, Android+iOS targets only, theme and branding,
    navigation skeleton across all destinations, SQLDelight verified under AGP 9.
-1. **Identity and core messaging** — *in progress*. The key hierarchy (D5, D9) is **built**:
-   `crypto/` primitives, the two-slot `SlotVault` over a fixed-size `slots.bin`, and
-   `duress/SlotResolver`, with 50 passing `androidHostTest`s. The three `androidDeviceTest` suites
-   compile but have **never been run** — no device was available — so the real Keystore and the real
-   Argon2id are unverified. Next: SQLDelight storage, then `:wire`, then libsignal E2E messaging,
+1. **Identity and core messaging** — *in progress*. The key hierarchy (D5, D9) and local storage (D3)
+   are **built**: `crypto/` primitives, the two-slot `SlotVault` over a fixed-size `slots.bin`,
+   `duress/SlotResolver`, and `storage/` — the five-table SQLDelight schema, `EncryptedTextColumn` +
+   `BlindIndex` adapters keyed by `DatabaseKey.columnKey`, the SQLCipher Android driver and the plain
+   native iOS one — with 88 passing `androidHostTest`s. The four `androidDeviceTest` suites compile
+   but have **never been run** — no device was available — so the real Keystore, the real Argon2id and
+   the real SQLCipher are unverified. Next: `di/AppGraph`, then `:wire`, then libsignal E2E messaging,
    sealed sender with certificate issuance, and registration with phone/ID verification.
 2. **Encrypted relay and onion service** — Ktor relay with encrypted message storage, exposed
    via Tor v3 onion service. Razorpay verification lands here.
@@ -241,7 +243,9 @@ D2 removed the fast `jvm()` test path, so:
 
 - **`androidHostTest`** (local JVM) covers everything that needs no native libraries: key
   hierarchy logic, slot resolution, wire serialisation, `ColumnAdapter` round-trips, Sever state
-  transitions.
+  transitions. It also carries schema validation, because SQLDelight's own `verifyMigrations` task
+  cannot run on the Windows dev host — root cause in `shared/build.gradle.kts`, and migrations are
+  consequently unchecked.
 - **`androidDeviceTest`** (emulator) covers libsignal and SQLCipher, which need Android `.so`s.
 - `:wire` and `:server` test as plain JVM modules.
 - Priority security tests: wrong password opens nothing; the duress password opens *only* the
@@ -279,3 +283,6 @@ D2 removed the fast `jvm()` test path, so:
    sensitivity and that the production cost is really paid, but checks no published vector, because
    RFC 9106 §5.3's needs secret and associated-data inputs the interface does not expose. Owed
    before the phase 6 audit. Not a decision so much as an outstanding debt.
+5. **`cipher_memory_security`** — SQLCipher's pragma for locking and zeroing its own page memory is
+   off and unmeasured. It matters against a seized *running* device and costs throughput. Owed a
+   decision, with a measurement, before phase 6. Same category as item 4.

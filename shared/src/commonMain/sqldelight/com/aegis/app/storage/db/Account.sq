@@ -1,0 +1,32 @@
+-- The account this device is registered as. Exactly one row.
+--
+-- The CHECK on the primary key is the enforcement: a second registration becomes a constraint
+-- violation instead of a second identity silently shadowing the first, which on a duress-aware
+-- app would be a way to hide an account rather than a harmless bug.
+--
+-- Every column naming the user is an encrypted BLOB, `accountId` included. That is not redundant
+-- with SQLCipher: iOS has no SQLCipher (D3), and the account id is exactly what links this device
+-- to its traffic at the relay, so an imaged iOS device must not surrender it in the clear.
+--
+-- `registeredAt` is deliberately *not* encrypted. Ordering and range queries need it, and an
+-- encrypted column cannot be compared. It leaks when this account was created to anyone who can
+-- read the raw file, which on Android is nobody without the SQLCipher key and on iOS is an
+-- attacker with the device image. Named in the phase 6 threat model as part of D3's cost.
+CREATE TABLE account (
+    id           INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    accountId    BLOB AS kotlin.String NOT NULL,
+    username     BLOB AS kotlin.String NOT NULL,
+    registeredAt INTEGER NOT NULL
+);
+
+select:
+SELECT * FROM account WHERE id = 1;
+
+upsert:
+INSERT OR REPLACE INTO account(id, accountId, username, registeredAt)
+VALUES (1, ?, ?, ?);
+
+-- Best-effort cleanup for the kill switch. The guarantee is Keystore alias destruction; see
+-- duress/ and phase 5. Row deletion here is not the security boundary.
+deleteAll:
+DELETE FROM account;

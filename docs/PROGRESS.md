@@ -15,20 +15,20 @@ on any other branch, that is a mistake.
 
 ## Where we are
 
-**Phase 0 (Foundation) — complete. Phase 1 — the key hierarchy is built; the rest of Phase 1 is
-not.**
+**Phase 0 (Foundation) — complete. Phase 1 — the key hierarchy and local storage are built; the
+rest of Phase 1 is not.**
 
 | Phase | State |
 |---|---|
 | 0 — Foundation | ✅ Complete |
-| 1 — Identity and core messaging | 🟡 In progress — key hierarchy done, storage next |
+| 1 — Identity and core messaging | 🟡 In progress — key hierarchy and storage done, `di/AppGraph` next |
 | 2 — Encrypted relay and onion service | ⬜ Not started |
 | 3 — Shield Mode on Android | ⬜ Not started |
 | 4 — iOS parity | ⬜ Not started |
 | 5 — Duress and kill switch | ⬜ Not started |
 | 6 — Security and compliance docs | ⬜ Not started |
 
-`crypto/` and `duress/` now exist. `storage/`, `net/`, `protocol/`, `di/` and `:wire` do not — they
+`crypto/`, `duress/` and `storage/` now exist. `net/`, `protocol/`, `di/` and `:wire` do not — they
 are planned in `CLAUDE.md`'s module layout but not written.
 
 ## What Phase 0 delivered
@@ -143,19 +143,76 @@ FIPS 180-4, RFC 4231 and RFC 5869 vectors. An earlier draft of that file pinned 
 for the padding-boundary lengths with a comment claiming they had been independently computed; they
 had not been, and they were wrong. Differential testing is both honest and stronger.
 
+## What the Phase 1 storage layer delivered
+
+D3's two layers, both of them, plus the schema they protect.
+
+**The schema** — five `.sq` files under `shared/src/commonMain/sqldelight/com/aegis/app/storage/db/`:
+`account` (exactly one row, enforced by `CHECK (id = 1)`), `contact`, `conversation`, `message`,
+`localMeta`. Every column that names a person or carries content is a `BLOB AS kotlin.String`
+sealed by a `ColumnAdapter`. What is deliberately *not* encrypted is the set of columns that have to
+be compared, ordered or joined: `registeredAt`, `conversationId`, `outgoing`, `sentAt`, `receivedAt`,
+`state`, `shieldMode`. On Android SQLCipher covers those; **on iOS it does not**, so an attacker with
+an iOS device image learns the shape of every conversation without learning a word of content. Each
+`.sq` file says so in its header, and phase 6 has to state it plainly.
+
+**`EncryptedTextColumn`** — AES-256-GCM per value through the existing `Aead`, keyed by
+`DatabaseKey.columnKey("<table>.<column>")`, with the column label as associated data. Non-deterministic,
+so two rows holding the same value produce different ciphertext, and AAD-bound to its column, so a
+ciphertext lifted from `message.body` into `contact.displayName` fails authentication rather than
+being displayed as a name. `close()` wipes the key copy and every later `encode`/`decode` throws —
+that guard exists because a wiped key is thirty-two zero bytes, AES-GCM under it works perfectly
+well, and a use-after-close would otherwise write rows anyone can open with nothing looking wrong.
+
+**`BlindIndex`** — the deliberate exception to non-determinism. `contact.lookup` is
+`HMAC-SHA-256(subkey, accountId)`, which is what lets the column carry a `UNIQUE` constraint and
+answer "do I already know this account" while the encrypted `accountId` column cannot. It leaks
+*equality* by construction; that is the feature, and it leaks nothing else. Not truncated, not
+normalised, no label mixed in.
+
+**`SqlCipherDriverFactory`** (androidMain) — whole-file encryption under `sqlCipherKey()`, the file in
+`noBackupFilesDir`, `PRAGMA secure_delete = ON` and `PRAGMA foreign_keys = ON` applied in `postKey`,
+WAL off. Three things in it came from disassembling `sqlcipher-android` 4.9.0 rather than from its
+documentation, and each is recorded at the point of use: the 4.x artifact has **no** static
+`System.loadLibrary`, so the factory loads it; `SupportHelper` **ignores** SQLDelight's
+`useNoBackupDirectory`, so the directory is forced through an absolute path in `name`; and
+`SQLiteOpenHelper` keeps its own `byte[] mPassword` un-zeroed for the helper's lifetime, so closing
+the store zeroes our keys and not SQLCipher's.
+
+**`AegisStore`** — the seam that owns the adapters. `open(databaseKey, driverFactory)` derives every
+column key, wipes each intermediate array immediately, and closes everything on `close()`. It
+*derives from* the `DatabaseKey` rather than consuming it, which the two-slot design needs: the real
+and decoy slots each open their own store.
+
+**`NativeDriverFactory`** (iosMain) — plain `NativeSqliteDriver`, the D3 asymmetry made explicit in
+one file. It compiles; it has never run.
+
 ## Verified vs unverified
 
 Verified by actually running it, this phase:
 
-- `./gradlew :shared:testAndroidHostTest` → **BUILD SUCCESSFUL**, **50 tests, 0 failures**
-  (`PrimitiveVectorTest` 14, `SlotVaultTest` 24, `SlotResolverTest` 12).
+- `./gradlew :shared:testAndroidHostTest` → **BUILD SUCCESSFUL**, **88 tests, 0 failures, 0 errors**
+  (`PrimitiveVectorTest` 14, `SlotVaultTest` 24, `SlotResolverTest` 12, `AegisStoreTest` 20,
+  `EncryptedColumnTest` 18). Counts read from the JUnit XML, not from the console summary.
 - `./gradlew :shared:compileCommonMainKotlinMetadata` → **BUILD SUCCESSFUL**.
 - `./gradlew :androidApp:assembleDebug` → **BUILD SUCCESSFUL**, with `libargon2jni.so` and
   `libargon2native.so` packaged into the APK. That validates the D5 dependency choice at the
   packaging level only, not the correctness level.
 - `./gradlew :shared:compileKotlinIosSimulatorArm64` and `:shared:compileKotlinIosArm64` →
   **BUILD SUCCESSFUL**, both producing real klib IR including `package_com.aegis.app.crypto`.
-- `./gradlew :shared:compileAndroidDeviceTest` → **BUILD SUCCESSFUL**. Compiled only. See below.
+- `./gradlew :shared:compileAndroidDeviceTest` → **BUILD SUCCESSFUL**, all four suites. Compiled
+  only; none has ever been executed. See below. (Note: `compileAndroidDeviceTestSources` is *not*
+  this task — it is the source-generation aggregate and reports `UP-TO-DATE` without compiling
+  Kotlin, which is easy to mistake for a passing compile.)
+
+What `AegisStoreTest` establishes, since it is standing in for a build task that cannot run here
+(see "Watch out for"): the schema is valid SQL against a real SQLite database, every generated query
+executes, the `CHECK`/`UNIQUE`/`FOREIGN KEY` constraints actually fire (asserted on the constraint
+name in the exception chain, not on "something threw"), `ON DELETE CASCADE` reaches messages, none of
+the five sensitive plaintext values appears in any stored blob, and a *different* `DatabaseKey`'s
+derived column key fails to decrypt a row this store wrote — with the correct key re-reading it
+afterwards, so the test cannot pass for the wrong reason. `EncryptedColumnTest` flips **every byte**
+of a ciphertext in turn, so nonce, body and tag are each proven authenticated rather than sampled.
 
 Verified in Phase 0 and still true:
 
@@ -172,12 +229,13 @@ two emulators exchanging messages, which needs the storage, protocol and relay w
 
 ### Unverified, and it matters
 
-- **The three device suites have never been run.** `Argon2idDeviceTest`, `KeyVaultDeviceTest` and
-  `SlotVaultDeviceTest` compile, but `adb devices` was empty for the whole of this phase, so **the
-  real Android Keystore, the real Argon2id and the real on-disk file path are untested**. Everything
-  claimed above about hardware-backed keys, StrongBox, non-exportability, alias independence, and
-  destruction being terminal rests on reading the platform documentation, not on observing the
-  platform. Run these before trusting any of it:
+- **The four device suites have never been run.** `Argon2idDeviceTest`, `KeyVaultDeviceTest`,
+  `SlotVaultDeviceTest` and `SqlCipherStoreDeviceTest` compile, but `adb devices` was empty for the
+  whole of this phase, so **the real Android Keystore, the real Argon2id, the real SQLCipher and the
+  real on-disk file paths are untested**. Everything claimed above about hardware-backed keys,
+  StrongBox, non-exportability, alias independence, destruction being terminal, and whole-file
+  encryption rests on reading the platform documentation, not on observing the platform. Run these
+  before trusting any of it:
 
   ```
   ./gradlew :shared:connectedAndroidDeviceTest
@@ -186,6 +244,21 @@ two emulators exchanging messages, which needs the storage, protocol and relay w
   On an emulator they will pass with `KeyProtectionLevel.SOFTWARE`, which is a legitimate emulator
   result and is reported rather than asserted — but a software-backed key means the whole hierarchy
   is unprotected against a device image, so **the hardware claims need a physical device**.
+  `SqlCipherStoreDeviceTest` is the one that matters most for storage: nothing on the host can see
+  whether the file on disk is actually encrypted, and its central assertion is that the file does
+  **not** begin with the plain-SQLite magic `SQLite format 3 `.
+- **Nothing asserts that SQLCipher took the raw-key path.** The key is handed over as
+  `x'<64 hex>'` — 67 bytes, the exact width SQLCipher's raw-key detection wants — specifically to skip
+  256,000 rounds of PBKDF2-HMAC-SHA512 on every open, which would only be stretching an input that is
+  already a uniformly random HKDF output. Detection is internal to SQLCipher's C and no pragma
+  reports it. The failure mode is benign: a wrong format silently becomes a passphrase derivation —
+  slower, not weaker — and the database still opens and round-trips, which is exactly why no test can
+  catch it. `openingIsNotAbsurdlySlow` in the device suite is a smoke test and is explicitly not an
+  assertion about this.
+- **SQLCipher's `cipher_memory_security` pragma is not enabled, and was not evaluated.** It makes
+  SQLCipher lock and zero its own page memory, which is directly relevant to a seized *running*
+  device, and it carries a real throughput cost. Neither the benefit nor the cost has been measured
+  here. Owed a decision — with a measurement — before phase 6, not silently left off.
 - **No published Argon2id test vector is checked.** RFC 9106 §5.3's vector feeds a secret key and
   associated data alongside password and salt, and the `Argon2id` interface exposes neither, so it
   cannot be reproduced through this interface. What is verified is that the library loads, that
@@ -202,7 +275,9 @@ two emulators exchanging messages, which needs the storage, protocol and relay w
   There is a host test asserting exactly this, so the scope is documented rather than assumed. The
   phase 6 threat model must not say "the file is tamper-evident".
 - **iOS actuals are `TODO()` stubs** (`Crypto.ios.kt`), per D1. The iOS targets compile; the iOS
-  hierarchy does not work and will not until Phase 4.
+  hierarchy does not work and will not until Phase 4. `NativeDriverFactory` compiles too and has
+  never run: iOS gets the column AEAD only, so its local storage is measurably weaker than Android's
+  by design (D3). Phase 4 also owes iOS `ColumnAdapter` keys in the Secure Enclave.
 - **Correction to the previous revision of this file**, which said "Kotlin/Native iOS targets cannot
   compile on the Windows dev host". They can, and do — see the two successful compiles above.
   `kotlin.native.ignoreDisabledTargets=true` in `gradle.properties` suppresses warnings about
@@ -217,11 +292,22 @@ of our own.
 
 - **`shared/.../sqldelight/.../LocalMeta.sq` is non-sensitive metadata only** — schema version,
   migration markers, UI flags. Nothing that identifies a user, contact or conversation goes in it.
-  Anything sensitive belongs in the Phase 1 tables as an encrypted BLOB via a `ColumnAdapter`, so
-  that the iOS build (which has no SQLCipher, per D3) is still protected.
-- SQLDelight's `generateSchemaFile` / `verifyMigrations` are **deliberately not enabled yet**
-  (there is a TODO in `shared/build.gradle.kts`). Turn them on in Phase 1 once the real schema
-  exists and there is a baseline `.db` to verify numbered `.sqm` migrations against.
+  Anything sensitive belongs in a table as an encrypted BLOB via a `ColumnAdapter`, so that the iOS
+  build (which has no SQLCipher, per D3) is still protected.
+- **SQLDelight's `generateSchemaFile` / `verifyMigrations` are off, and cannot be turned on from this
+  dev host.** This is no longer a TODO — it is a blocker with a known root cause, written out in full
+  in `shared/build.gradle.kts`. Short version: both tasks run in a Gradle **worker daemon**, Gradle
+  9.1 hands worker daemons a sanitized environment on Windows (the worker's own `java.library.path`
+  comes out with no `PATH` entries at all), so `TEMP` is unset, `GetTempPath` falls back to
+  `C:\WINDOWS`, and `sqlite-jdbc` dies extracting its native library there — `AccessDeniedException`
+  on the `.lck`, then `UnsatisfiedLinkError` on `NativeDB._open_utf8`. `SqlDelightWorkerTask` calls
+  `processIsolation` and exposes no `forkOptions`, so `org.sqlite.tmpdir` cannot be set on the worker;
+  daemon-level `-D` flags and `JAVA_TOOL_OPTIONS` were both tried and reach the daemon, not the
+  worker. `AegisStoreTest` replaces the *schema* half of that coverage, because a Gradle **test** JVM
+  does inherit the environment. **The migration half is not covered by anything.** There are no
+  `.sqm` files yet; when the first one lands, either recheck this (a newer SQLDelight may expose
+  `forkOptions`) or assert `AegisDatabase.Schema.migrate()` in `AegisStoreTest`. Do not ship a
+  migration on the assumption that something checks it.
 - `App.kt` is now a four-line composable: `AegisTheme { AegisApp() }`. Screens live under
   `ui/screens/`, not in `App.kt`.
 - **`slots.bin` must be written to `Context.noBackupFilesDir`, not `filesDir`.** The storage
@@ -236,21 +322,24 @@ of our own.
 - `KeyVaultDeviceTest` uses its own aliases (`aegis.test.vault.a/b`), deliberately. A test that
   generated and destroyed `aegis.ks.real` would be indistinguishable from a kill switch. Only
   `SlotVaultDeviceTest` touches the production aliases, and only because a `:shared` instrumentation
-  test runs under its own uid and therefore its own Keystore namespace.
+  test runs under its own uid and therefore its own Keystore namespace. `SqlCipherStoreDeviceTest`
+  follows the same rule with a test-only file name (`aegis.test.sqlcipher.db`), so no run can touch a
+  real slot's database.
+- **`AndroidSqliteDriver` opens lazily.** It does not touch the file until a statement runs, so a
+  test that opens and closes a store proves nothing and leaves no database behind. The device suite's
+  `openAndTouch()` helper exists for exactly this; any new test that asserts on the *file* has to
+  force a query first.
 
 ## Next: the rest of Phase 1
 
-The key hierarchy is done. Remaining, in order:
+The key hierarchy and local storage are done. Remaining, in order:
 
 1. **Run the device suites** on a physical device — the highest-value outstanding item, since it is
-   the only thing that turns the hardware claims above from documentation into verification.
-2. `storage/` — the real SQLDelight schema, sensitive columns as AEAD BLOBs through `ColumnAdapter`s
-   keyed by `DatabaseKey.columnKey(...)`, and the SQLCipher-backed Android driver keyed by
-   `sqlCipherKey()` with `PRAGMA secure_delete = ON`.
-3. Enable SQLDelight's `generateSchemaFile` / `verifyMigrations` — there is a TODO in
-   `shared/build.gradle.kts` marking the spot.
-4. `di/AppGraph` (D6), which is where `slots.bin` finally gets its `noBackupFilesDir` path.
-5. `:wire` module (D7), then `protocol/` and libsignal, then registration/login and
+   the only thing that turns the hardware *and now the SQLCipher* claims above from documentation
+   into verification.
+2. `di/AppGraph` (D6), which is where `slots.bin` and the database file finally get their
+   `noBackupFilesDir` paths from a real `Context` instead of a caller-supplied one.
+3. `:wire` module (D7), then `protocol/` and libsignal, then registration/login and
    sender-certificate issuance.
 
 ## Open decisions needing the user

@@ -1,0 +1,55 @@
+-- A contact, discovered by account ID or QR code only (there are no searchable usernames, so the
+-- relay never sees a lookup query that would leak the social graph).
+--
+-- ## Why there are two columns for one account ID
+--
+-- `accountId` is the encrypted value: non-deterministic AEAD, so two rows holding the same account
+-- ID produce different ciphertext. That is what we want for confidentiality and it makes the column
+-- useless as a key — it cannot be indexed, compared or joined on.
+--
+-- `lookup` is a **blind index**: HMAC-SHA-256 of the account ID under a subkey of the database key.
+-- Deterministic, so it can carry the UNIQUE constraint and answer "do I already know this account",
+-- while revealing nothing to anyone without the key. It leaks *equality* by construction — that is
+-- the feature — and nothing else. An attacker who both holds the index key and guesses an account
+-- ID could confirm the guess, but holding the index key means holding the database key, at which
+-- point they can read the encrypted column directly.
+--
+-- `id` is a locally generated random row id with no server meaning, so foreign keys elsewhere in
+-- the schema never embed an account ID.
+--
+-- `severedAt` records a Sever (phase 5) rather than deleting the row immediately, so the UI can
+-- show that the relationship was cut. The actual unlinking — session record, identity key, message
+-- rows — is destructive and happens at the same time.
+CREATE TABLE contact (
+    id          TEXT NOT NULL PRIMARY KEY,
+    lookup      BLOB NOT NULL UNIQUE,
+    accountId   BLOB AS kotlin.String NOT NULL,
+    displayName BLOB AS kotlin.String,
+    addedAt     INTEGER NOT NULL,
+    severedAt   INTEGER
+);
+
+selectAll:
+SELECT * FROM contact ORDER BY addedAt DESC;
+
+selectById:
+SELECT * FROM contact WHERE id = ?;
+
+selectByLookup:
+SELECT * FROM contact WHERE lookup = ?;
+
+insert:
+INSERT INTO contact(id, lookup, accountId, displayName, addedAt, severedAt)
+VALUES (?, ?, ?, ?, ?, NULL);
+
+setDisplayName:
+UPDATE contact SET displayName = ? WHERE id = ?;
+
+markSevered:
+UPDATE contact SET severedAt = ? WHERE id = ?;
+
+delete:
+DELETE FROM contact WHERE id = ?;
+
+deleteAll:
+DELETE FROM contact;

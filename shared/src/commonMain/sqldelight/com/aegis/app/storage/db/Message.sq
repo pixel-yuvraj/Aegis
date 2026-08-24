@@ -1,0 +1,59 @@
+import com.aegis.app.storage.MessageState;
+import kotlin.Boolean;
+
+-- A message, stored decrypted-at-the-app-layer-then-re-encrypted: what arrives off the wire is
+-- libsignal ciphertext, what goes in `body` is the plaintext sealed again under this column's own
+-- AEAD key. The wire ratchet and the storage key are separate cryptosystems on purpose — a
+-- compromise of one does not read the other's data.
+--
+-- ## What is not encrypted, and why it matters on iOS
+--
+-- `conversationId`, `outgoing`, `sentAt`, `receivedAt` and `state` are plaintext, because ordering,
+-- filtering and joining need them and an AEAD column cannot be compared. On Android SQLCipher
+-- encrypts the whole file, so this is invisible without the key. On iOS there is no SQLCipher (D3),
+-- so an attacker with a device image learns the shape of every conversation — how many messages,
+-- in which direction, at what times — without learning a single word of content. That is a real
+-- and named limitation, not an oversight; phase 6 has to state it plainly.
+--
+-- `body` is also not bound to its row. A ColumnAdapter sees only the value, never the primary key,
+-- so the AAD cannot name the row and an attacker with write access to the file could in principle
+-- move a ciphertext from one message to another. Android's SQLCipher HMACs each page together with
+-- its page number, which stops that; iOS has nothing equivalent. Same limitation, same section.
+CREATE TABLE message (
+    id             TEXT NOT NULL PRIMARY KEY,
+    conversationId TEXT NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+    body           BLOB AS kotlin.String NOT NULL,
+    outgoing       INTEGER AS Boolean NOT NULL,
+    sentAt         INTEGER NOT NULL,
+    receivedAt     INTEGER,
+    state          TEXT AS MessageState NOT NULL
+);
+
+CREATE INDEX message_conversation_sentAt ON message(conversationId, sentAt);
+
+selectByConversation:
+SELECT * FROM message WHERE conversationId = ? ORDER BY sentAt ASC;
+
+selectById:
+SELECT * FROM message WHERE id = ?;
+
+countByConversation:
+SELECT COUNT(*) FROM message WHERE conversationId = ?;
+
+insert:
+INSERT INTO message(id, conversationId, body, outgoing, sentAt, receivedAt, state)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+setState:
+UPDATE message SET state = ? WHERE id = ?;
+
+delete:
+DELETE FROM message WHERE id = ?;
+
+-- Sever (phase 5) and the kill switch. Best-effort like every other row deletion here: the
+-- guarantee is that the key is gone, not that the bytes are.
+deleteByConversation:
+DELETE FROM message WHERE conversationId = ?;
+
+deleteAll:
+DELETE FROM message;
