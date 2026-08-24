@@ -48,6 +48,7 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
             implementation(libs.sqldelight.androidDriver)
+            implementation(libs.argon2kt)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
@@ -64,6 +65,23 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+        }
+        // Local JVM tests. D2 removed the jvm() target, so this is the only fast test path:
+        // it covers everything that needs no native library — the SHA-256/HMAC/HKDF vectors,
+        // the slot record codec, the wrapping chain, and slot resolution — against test doubles
+        // for the two pieces that cannot load on a host JVM (Keystore and argon2kt's .so).
+        // getByName rather than an accessor: the androidLibrary plugin creates this source set,
+        // and the kotlin DSL generates no convention accessor for it.
+        getByName("androidHostTest").dependencies {
+            implementation(libs.kotlin.test)
+        }
+        // Emulator/device tests, for the two boundaries a host JVM cannot cross: the real Android
+        // Keystore and argon2kt's native library. Nothing here is a duplicate of the host tests —
+        // it is the coverage the host tests explicitly cannot provide.
+        getByName("androidDeviceTest").dependencies {
+            implementation(libs.kotlin.test)
+            implementation(libs.androidx.testExt.junit)
+            implementation(libs.androidx.test.runner)
         }
         iosMain.dependencies {
             implementation(libs.sqldelight.nativeDriver)

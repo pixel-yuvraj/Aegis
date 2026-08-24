@@ -1,16 +1,25 @@
 [versions]
 agp = "9.0.1"
 android-compileSdk = "36"
-# 26 (not 24): better KeyGenParameterSpec surface and modern crypto defaults.
-# StrongBox (API 28) is used opportunistically with fallback, not required.
-android-minSdk = "26"
+# 28, chosen at the start of phase 1 for two Keystore APIs that only exist from API 28:
+#   - setUnlockedDeviceRequired(true): the key-wrapping key is unusable while the screen is
+#     locked, which is the point of the device-seizure threat model.
+#   - setIsStrongBoxBacked(true): callable without an SDK_INT guard.
+# API 28 does NOT guarantee StrongBox. StrongBox is a per-device hardware feature
+# (FEATURE_STRONGBOX_KEYSTORE); many API 28+ devices have none and throw
+# StrongBoxUnavailableException. The fallback path is therefore still required, and the
+# threat model must say "StrongBox where the hardware provides it", not "StrongBox".
+# Cost of 28 over 26: drops Android 8.0/8.1.
+android-minSdk = "28"
 android-targetSdk = "36"
 androidx-activity = "1.13.0"
+argon2kt = "1.6.0"
 androidx-appcompat = "1.7.1"
 androidx-core = "1.19.0"
 androidx-espresso = "3.7.0"
 androidx-lifecycle = "2.11.0-beta01"
 androidx-testExt = "1.3.0"
+androidx-testRunner = "1.7.0"
 composeMultiplatform = "1.11.1"
 junit = "4.13.2"
 kotlin = "2.4.10"
@@ -24,6 +33,9 @@ kotlin-testJunit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.
 junit = { module = "junit:junit", version.ref = "junit" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx-core" }
 androidx-testExt-junit = { module = "androidx.test.ext:junit", version.ref = "androidx-testExt" }
+# The instrumentation runner named in shared/build.gradle.kts, and the source of
+# InstrumentationRegistry, which the device tests use to reach a real Context.
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidx-testRunner" }
 androidx-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "androidx-espresso" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "androidx-appcompat" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
@@ -37,6 +49,11 @@ compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeMul
 compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
 compose-uiToolingPreview = { module = "org.jetbrains.compose.ui:ui-tooling-preview", version.ref = "composeMultiplatform" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
+
+# Argon2id for the password -> KEK step (decision D5). Android only: this is a JNI wrapper
+# around the reference C implementation, so it cannot run in androidHostTest (no .so on the
+# host JVM) and cannot serve iOS. The iOS Argon2id route is deferred to phase 4 per D1.
+argon2kt = { module = "com.lambdapioneer.argon2kt:argon2kt", version.ref = "argon2kt" }
 
 # Local encrypted storage. The Android driver is wrapped by SQLCipher in phase 1;
 # iOS uses app-layer AEAD via ColumnAdapters instead (decision D3).

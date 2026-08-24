@@ -52,20 +52,38 @@ stands unchanged.
 ```
 password ──Argon2id(salt_slot, m=64MiB, t=3, p=4)──▶ KEK_slot
 DBK_slot (32B CSPRNG, created at registration)
-    ──AES-256-GCM(KEK_slot)──▶ wrapped₁
-    ──AES-256-GCM(Keystore key, hardware-backed, non-exportable)──▶ wrapped₂ → on disk
+    ──AES-256-GCM(KEK_slot)──▶ inner
+    inner ──AES-256-GCM(Keystore key, hardware-backed, non-exportable)──▶ outer → on disk
 ```
+
+> **The two layers are nested, not parallel.** The earlier revision of this diagram listed both
+> wraps against `DBK_slot`, which reads as two independent wraps of the same plaintext. That
+> reading would put a password-only-openable blob on disk, so destroying the Keystore alias would
+> leave the real database recoverable by anyone who later learned the password — falsifying the
+> kill switch's central claim. Only `outer` is written. Opening a slot needs the password **and**
+> this device's non-exportable hardware key, which is what makes alias destruction terminal.
 
 - Two **slots**: `REAL` and `DECOY`, both created at registration.
 - **Two distinct Keystore aliases**, `aegis.ks.real` and `aegis.ks.decoy`. Required, not
   cosmetic: the kill switch destroys the real alias, and a shared alias would take the decoy
   down with it and expose the whole scheme.
 - `slots.bin` holds fixed-size records per slot, so record count and sizes reveal nothing.
+  Realised as an 8-byte header + 2 × 176-byte records = **always exactly 360 bytes**.
+- Both encryption layers' **associated data authenticates** the format version, the layer, the
+  slot id, the KDF id, the Argon2id parameters and the salt. That removes the need for a separate
+  file MAC and defeats cost-downgrade and cross-slot-substitution tampering. Caveat recorded for
+  phase 6: bytes the format never reads (the record's reserved 11..15 and the zero padding after
+  the wrapped key) are outside the AAD, so `slots.bin` is a container of two independently
+  authenticated records rather than an integrity-protected file.
 - **Login always attempts both slots**, in the same order, regardless of outcome — the matching
   GCM tag selects the mode. Never short-circuit on first success; that is a timing oracle for
   whether a duress slot exists. Both failing → one generic "incorrect password".
-- `DBK_REAL` feeds (a) the SQLCipher key on Android and (b) HKDF-derived per-column subkeys for
-  the `ColumnAdapter` AEAD on both platforms.
+  The Argon2id derivation must also run **before** the hardware unwrap, or a login after the kill
+  switch costs one derivation instead of two and the duration announces that the device was wiped.
+- `DBK_REAL` feeds (a) the SQLCipher key on Android and (b) per-column subkeys for the
+  `ColumnAdapter` AEAD on both platforms. Both are **HKDF-derived**, including the SQLCipher one:
+  handing the raw DBK to SQLCipher would couple the two cryptosystems for no gain, and the
+  separation costs one HKDF call.
 - Argon2id: `argon2kt` 1.6.0 on Android; iOS deferred with D1. Server uses Bouncy Castle
   `Argon2BytesGenerator`.
 

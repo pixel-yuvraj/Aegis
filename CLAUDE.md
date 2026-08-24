@@ -45,6 +45,18 @@ These decisions override the corresponding text below and are already reflected 
 - **D7 — a `:wire` KMP module** holding only DTOs and kotlinx.serialization, targeting
   android/ios/**jvm**, shared with `:server`. No crypto, storage or platform code, so it needs no
   stub actuals.
+- **D8 — `minSdk` 28.** Decided at the start of phase 1, when it stopped being free. It buys
+  `setUnlockedDeviceRequired(true)` (the key-wrapping key is unusable while the screen is locked,
+  which is the whole point against device seizure) and `setIsStrongBoxBacked(true)` without an
+  `SDK_INT` guard. Cost: Android 8.0/8.1 devices. It does **not** guarantee StrongBox — that is a
+  per-device hardware feature, the `StrongBoxUnavailableException` fallback is still required, and
+  the threat model must say "StrongBox where the hardware provides it".
+- **D9 — the two wrapping layers are nested, not parallel.** On disk is
+  `Keystore(KEK(DBK))`, one blob. PLAN.md's original diagram listed both wraps against `DBK`, which
+  reads as two independent wraps and would leave a password-only-openable blob on disk — destroying
+  the Keystore alias would then not make the real database unrecoverable, falsifying the kill
+  switch. Also: the SQLCipher key is HKDF-**derived** from the DB key rather than being it, so the
+  two cryptosystems are not coupled.
 
 ## Core architecture
 
@@ -204,9 +216,12 @@ Work through these phases in order, each should be independently demoable.
 
 0. **Foundation** — *done*. Scaffold stripped, Android+iOS targets only, theme and branding,
    navigation skeleton across all destinations, SQLDelight verified under AGP 9.
-1. **Identity and core messaging** — the key hierarchy first (D5), then SQLDelight storage,
-   libsignal E2E messaging, sealed sender with certificate issuance, and registration with
-   phone/ID verification.
+1. **Identity and core messaging** — *in progress*. The key hierarchy (D5, D9) is **built**:
+   `crypto/` primitives, the two-slot `SlotVault` over a fixed-size `slots.bin`, and
+   `duress/SlotResolver`, with 50 passing `androidHostTest`s. The three `androidDeviceTest` suites
+   compile but have **never been run** — no device was available — so the real Keystore and the real
+   Argon2id are unverified. Next: SQLDelight storage, then `:wire`, then libsignal E2E messaging,
+   sealed sender with certificate issuance, and registration with phone/ID verification.
 2. **Encrypted relay and onion service** — Ktor relay with encrypted message storage, exposed
    via Tor v3 onion service. Razorpay verification lands here.
 3. **Shield Mode on Android** — default-on routing, including registration traffic. Arti spike
@@ -260,4 +275,7 @@ D2 removed the fast `jvm()` test path, so:
 2. **Sideload gating vs Play Integrity** — see Monetization. Decision needed at phase 2.
 3. **Server persistence** — Postgres is settled; Exposed vs SQLDelight's Postgres dialect is a
    minor phase-2 call.
-4. **`minSdk` 26 vs 28** — 28 would make StrongBox a hard guarantee at the cost of older devices.
+4. **A published Argon2id test vector** — `Argon2idDeviceTest` verifies determinism, input
+   sensitivity and that the production cost is really paid, but checks no published vector, because
+   RFC 9106 §5.3's needs secret and associated-data inputs the interface does not expose. Owed
+   before the phase 6 audit. Not a decision so much as an outstanding debt.
