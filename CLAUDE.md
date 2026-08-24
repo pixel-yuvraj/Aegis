@@ -1,5 +1,10 @@
 # Aegis — Project Brief for Claude Code
 
+> **Starting a fresh session? Read [docs/PROGRESS.md](docs/PROGRESS.md) first.** It records what
+> exists, what has actually been verified as opposed to merely compiling, what is deliberately
+> deferred, and what to pick up next. The full phase-by-phase plan is [docs/PLAN.md](docs/PLAN.md).
+> This file is the *brief* — what we are building and why. Those two are *state* — how far we got.
+
 ## What this is
 
 Aegis is a privacy-first, end-to-end encrypted messaging app for Android and iOS, built as a
@@ -234,10 +239,16 @@ D2 removed the fast `jvm()` test path, so:
   unless a task genuinely needs the extra capability.
 - Keep this file lean over time and use `.claudeignore` for anything that doesn't need to be in
   context. Use `/clear` between unrelated work streams rather than letting context accumulate.
+- **At the end of every phase — or any self-contained chunk of work — update
+  [docs/PROGRESS.md](docs/PROGRESS.md) and this file's build order in the same commit as the code,
+  without being asked.** I work across separate chats and `/clear` between them, so a new session
+  starts with no conversation history: anything not written into the repo is lost. Plan-mode plans
+  live outside version control, which is why [docs/PLAN.md](docs/PLAN.md) is mirrored in-repo.
 - If a decision here conflicts with something you find in the existing codebase, the codebase
   wins, tell me about the conflict rather than silently picking one.
 - Don't overclaim in code comments, docs, or commit messages. This is a security product headed
-  for third-party audit; a comment that promises more than the code delivers is a defect.
+  for third-party audit; a comment that promises more than the code delivers is a defect. Say
+  "verified by X" only when X was actually run, and mark anything unrun as unverified.
 
 ## Still open
 
