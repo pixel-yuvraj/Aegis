@@ -21,7 +21,7 @@ the wire contract are built; libsignal and registration are not.**
 | Phase | State |
 |---|---|
 | 0 — Foundation | ✅ Complete |
-| 1 — Identity and core messaging | 🟡 In progress — key hierarchy, storage, object graph, `:wire` and the `protocol/` client (libsignal binding compile-only, unverified) done; registration next |
+| 1 — Identity and core messaging | 🟡 In progress — key hierarchy, storage, object graph, `:wire` and the `protocol/` client done and **host-verified** (libsignal runtime crypto still device-only, unverified); device suites + registration next |
 | 2 — Encrypted relay and onion service | ⬜ Not started |
 | 3 — Shield Mode on Android | ⬜ Not started |
 | 4 — iOS parity | ⬜ Not started |
@@ -304,12 +304,15 @@ host-testable persistence half is real code with real host coverage authored for
 binding compiles but is **unverified**, because its crypto runs only through the Android JNI `.so`
 and no device was attached this session.
 
-> **Verification status, stated first because it is the load-bearing caveat.** Nothing in this
-> section has been compiled or run in the session that wrote it — the build was moved to the Android
-> Studio terminal at the developer's instruction. The claims below are "the code is written and
-> internally consistent", **not** "verified". The first task in the next session is to run the host
-> compile, `ProtocolStoreTest`, the expanded `WireFormatTest`, and the Android + iOS compiles (see
-> "Next"). Treat every "does X" here as unconfirmed until those pass.
+> **Verification status, stated first because it is the load-bearing caveat.** Updated 2026-08-25:
+> the host/Android/iOS compiles and the host tests **now pass** — `:shared:testAndroidHostTest` 136
+> tests / 0 failures (of which `ProtocolStoreTest` 39), `:wire:jvmTest` `WireFormatTest` 22 / 0, both
+> iOS klibs compile (counts from the JUnit XML, via `tools/aegis-build.sh`). One fix was needed and it
+> was in the test's own INSERT-literal helper, not production. So the **host-testable persistence half
+> is verified**. What is still unverified is the **libsignal binding's runtime crypto** —
+> `AndroidSignalProtocolEngine`/`AegisSignalProtocolStore` run only through the JNI `.so`, no host test
+> reaches them, and no device was attached — so treat every "the Double Ratchet does X" here as
+> unconfirmed until the device round-trip runs (see "Next").
 
 **The frozen storage format** — eight new `.sq` files under
 `shared/src/commonMain/sqldelight/com/aegis/app/storage/db/`, every serialized libsignal record an
@@ -474,13 +477,13 @@ two emulators exchanging messages, which needs the storage, protocol and relay w
 
 ### Unverified, and it matters
 
-- **The entire `protocol/` chunk is unbuilt in the session that wrote it.** No `gradlew` ran —
-  compile and tests were moved to the Android Studio terminal. So `ProtocolStoreTest` and the expanded
-  `WireFormatTest` are **authored but never executed**, and the host/Android/iOS compiles are
-  unconfirmed. This is different from (and weaker than) the earlier chunks below, whose counts *were*
-  observed. Run, in order, before trusting anything in "What the Phase 1 protocol layer delivered":
-  `:shared:testAndroidHostTest`, `:wire:jvmTest`, `:shared:compileAndroidMain`,
-  `:shared:compileKotlinIosSimulatorArm64`, `:shared:compileKotlinIosArm64` (via `tools/aegis-build.sh`).
+- **The `protocol/` chunk's host + compile checks are now DONE and PASS (2026-08-25).**
+  `:shared:testAndroidHostTest` = 136/0/0 (`ProtocolStoreTest` 39), `:wire:jvmTest` = 22/0/0, both
+  iOS klibs compile — via `tools/aegis-build.sh`, counts from the JUnit XML. The only fix was to
+  `ProtocolStoreTest`'s own copy-row helper (it emitted an INTEGER rowid as a BLOB literal →
+  `SQLITE_MISMATCH` during setup, so the security assertions never ran); production and those
+  assertions were untouched and now execute. This supersedes the earlier "authored but never
+  executed" status. The libsignal **runtime crypto** is still unverified — see the next bullet.
 - **`AndroidSignalProtocolEngine` and `AegisSignalProtocolStore` are compile-only, unverified.** Their
   crypto is entirely inside libsignal's JNI `.so`, so no host test can reach it; nothing exercises a
   real encrypt→decrypt until `:shared:connectedAndroidDeviceTest` runs a two-engine round-trip on a
@@ -647,14 +650,11 @@ of our own.
 ## Next: the rest of Phase 1
 
 The key hierarchy, local storage, the object graph, the wire contract and the `protocol/` client are
-written. Remaining, in order:
+written, **and the protocol chunk's host + compile checks now pass** (2026-08-25). Remaining, in order:
 
-1. **Build and test the `protocol/` chunk** — the immediate first step, because it was written but
-   never compiled in the session that wrote it. In the Android Studio terminal, via
-   `tools/aegis-build.sh`: `host` (compile + `ProtocolStoreTest` + the expanded `WireFormatTest`),
-   `wire`, `:shared:compileAndroidMain`, and the two iOS compiles. Record the real test counts from
-   the JUnit XML, not the console. Fix compile fallout before anything else — this is the one chunk
-   whose "it compiles" is still a claim, not an observation.
+1. ~~Build and test the `protocol/` chunk~~ — **DONE 2026-08-25.** `host` 136/0/0 (`ProtocolStoreTest`
+   39), `wire` 22/0/0, both iOS klibs compile; the one fix was test-scaffolding only. See the
+   verification list. The libsignal runtime crypto stays device-only and is verified in step 2.
 2. **Run the device suites** on a physical device — the four existing suites (Keystore, Argon2id,
    SQLCipher, SlotVault) *plus* a new two-engine `AndroidSignalProtocolEngine` encrypt→decrypt
    round-trip, and the libsignal APK-footprint measurement + packaging excludes. This is what turns

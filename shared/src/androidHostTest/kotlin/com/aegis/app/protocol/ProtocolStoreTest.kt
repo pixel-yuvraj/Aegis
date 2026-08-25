@@ -623,17 +623,24 @@ class ProtocolStoreTest {
      */
     private fun copyRow(table: String, target: AegisStore) {
         val columns = columnsOf(table)
+        val names = columns.map { it.name }
         val values = driverOf(null).executeQuery(
             null,
-            "SELECT ${columns.joinToString(", ")} FROM $table",
+            "SELECT ${names.joinToString(", ")} FROM $table",
             { cursor ->
                 val rows = mutableListOf<List<String>>()
                 while (cursor.next().value) {
                     rows += columns.indices.map { i ->
-                        cursor.getBytes(i)?.let { bytes -> "x'" + bytes.toHex() + "'" }
-                            ?: cursor.getLong(i)?.toString()
-                            ?: cursor.getString(i)?.let { "'$it'" }
-                            ?: "NULL"
+                        // Emit each value as a literal of its declared SQLite type. The type has to
+                        // drive this: xerial's getBytes coerces an INTEGER to bytes rather than
+                        // returning null, so a getBytes-first probe would turn `id` into a blob
+                        // literal and inserting that into an INTEGER PRIMARY KEY throws SQLITE_MISMATCH.
+                        when (columns[i].affinity) {
+                            ColumnAffinity.INTEGER -> cursor.getLong(i)?.toString() ?: "NULL"
+                            ColumnAffinity.BLOB ->
+                                cursor.getBytes(i)?.let { bytes -> "x'" + bytes.toHex() + "'" } ?: "NULL"
+                            ColumnAffinity.TEXT -> cursor.getString(i)?.let { "'$it'" } ?: "NULL"
+                        }
                     }
                 }
                 QueryResult.Value(rows.toList())
@@ -642,20 +649,21 @@ class ProtocolStoreTest {
         ).value
         for (row in values) {
             execute(
-                "INSERT INTO $table(${columns.joinToString(", ")}) VALUES (${row.joinToString(", ")})",
+                "INSERT INTO $table(${names.joinToString(", ")}) VALUES (${row.joinToString(", ")})",
                 target,
             )
         }
     }
 
-    private fun columnsOf(table: String): List<String> =
+    private fun columnsOf(table: String): List<ColumnInfo> =
         driverOf(null).executeQuery(
             null,
-            "SELECT name FROM pragma_table_info('$table')",
+            "SELECT name, type FROM pragma_table_info('$table')",
             { cursor ->
-                val out = mutableListOf<String>()
+                val out = mutableListOf<ColumnInfo>()
                 while (cursor.next().value) {
-                    cursor.getString(0)?.let(out::add)
+                    val name = cursor.getString(0) ?: continue
+                    out += ColumnInfo(name, ColumnAffinity.of(cursor.getString(1)))
                 }
                 QueryResult.Value(out.toList())
             },
@@ -723,3 +731,28 @@ private fun ByteArray.toHex(): String = joinToString("") { byte ->
 }
 
 private const val HEX = "0123456789abcdef"
+
+/** A column name paired with the affinity that decides how [ProtocolStoreTest.copyRow] emits it. */
+private data class ColumnInfo(val name: String, val affinity: ColumnAffinity)
+
+/**
+ * The three declared SQLite types this schema uses, following SQLite's own affinity rules.
+ *
+ * Needed because the raw cursor getters coerce rather than report a stored type — `getBytes` on an
+ * INTEGER returns bytes, not null — so the declared type is the only reliable way to reproduce a
+ * value as a literal of the right kind when copying ciphertext between stores.
+ */
+private enum class ColumnAffinity {
+    INTEGER, TEXT, BLOB;
+
+    companion object {
+        fun of(declaredType: String?): ColumnAffinity {
+            val t = declaredType?.uppercase() ?: ""
+            return when {
+                t.contains("INT") -> INTEGER
+                t.contains("CHAR") || t.contains("TEXT") || t.contains("CLOB") -> TEXT
+                else -> BLOB
+            }
+        }
+    }
+}
