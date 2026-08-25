@@ -1,0 +1,72 @@
+import com.aegis.app.storage.ProtocolRecord;
+
+-- Peer identity keys — the trust store behind libsignal's `IdentityKeyStore`.
+--
+-- One row per *device*, not per contact: two devices belonging to the same person have independent
+-- identity keys in the Signal Protocol, and trusting one says nothing about the other.
+--
+-- ## Why both lookups are blind indexes
+--
+-- libsignal identifies a peer by `SignalProtocolAddress(name, deviceId)`, where `name` is the
+-- contact's account id. That account id is exactly the value `contact.lookup` already refuses to
+-- store in plaintext: it is a stable, externally meaningful identifier, and a plaintext list of the
+-- account ids someone talks to *is* the social graph. So:
+--
+--   * `addressLookup` is HMAC over `"<name>:<deviceId>"` — the primary key, used for every
+--     per-device load and save.
+--   * `nameLookup` is HMAC over `name` alone — indexed, so Sever (and multi-device enumeration) can
+--     reach every device of one contact without a table scan.
+--
+-- These use protocol-specific index keys, *not* the `contact.lookup` key. Nothing needs to join the
+-- two tables on a blind index — any caller that has one account id can compute both — and separate
+-- index keys keep `protocol/`'s identifier space independent of the contact list's.
+--
+-- Honest leak, and it is a real one: a blind index is deterministic, so an attacker who images an
+-- iOS device (no SQLCipher — D3) learns *how many* peer devices are trusted and can tell repeats
+-- apart, but not who any of them is. It also means an attacker who *guesses* a specific account id
+-- cannot confirm the guess without the index key, which is why the key lives behind the D5 chain.
+--
+-- ## `verifiedAt` and why a key change clears it
+--
+-- `verifiedAt` is set when the user has compared safety numbers out of band. `replaceKey` sets it
+-- back to NULL, because a verification was a statement about the *old* key and carries no
+-- information about the new one. Carrying it over would show a "verified" badge for a key the user
+-- has never checked — which is the exact situation a key-substitution attack produces.
+--
+-- `firstSeenAt` is preserved across key changes: it records when this device was first seen, which
+-- is what makes "this contact's key changed after N months" a meaningful thing to show.
+CREATE TABLE peerIdentity (
+    addressLookup BLOB NOT NULL PRIMARY KEY,
+    nameLookup    BLOB NOT NULL,
+    identityKey   BLOB AS ProtocolRecord NOT NULL,
+    firstSeenAt   INTEGER NOT NULL,
+    verifiedAt    INTEGER
+);
+
+CREATE INDEX peerIdentity_nameLookup ON peerIdentity(nameLookup);
+
+selectByAddress:
+SELECT identityKey FROM peerIdentity WHERE addressLookup = ?;
+
+-- Split from selectByAddress so the trust check on the decrypt path does not pay an AEAD open it has
+-- no use for, and so the UI can ask "is this key verified" without touching the key itself.
+selectVerifiedAt:
+SELECT verifiedAt FROM peerIdentity WHERE addressLookup = ?;
+
+insert:
+INSERT INTO peerIdentity(addressLookup, nameLookup, identityKey, firstSeenAt, verifiedAt)
+VALUES (?, ?, ?, ?, NULL);
+
+replaceKey:
+UPDATE peerIdentity SET identityKey = ?, verifiedAt = NULL WHERE addressLookup = ?;
+
+markVerified:
+UPDATE peerIdentity SET verifiedAt = ? WHERE addressLookup = ?;
+
+-- Sever: drop every device's identity key for one contact. This makes *our* side unable to
+-- reconstruct the relationship; it cannot un-send what the contact already holds.
+deleteByName:
+DELETE FROM peerIdentity WHERE nameLookup = ?;
+
+deleteAll:
+DELETE FROM peerIdentity;

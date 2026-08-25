@@ -4,6 +4,8 @@ import com.aegis.app.crypto.Aead
 import com.aegis.app.crypto.Argon2id
 import com.aegis.app.crypto.KeyVault
 import com.aegis.app.crypto.SlotVaultStorage
+import com.aegis.app.protocol.ProtocolStore
+import com.aegis.app.protocol.SignalProtocolEngine
 import com.aegis.app.storage.DriverFactory
 
 /**
@@ -51,4 +53,18 @@ interface PlatformBindings {
      * session's database key, and the factory outlives any one session.
      */
     fun driverFactory(): DriverFactory
+
+    /**
+     * The Signal Protocol engine for one open session, bound to that session's [ProtocolStore].
+     *
+     * Unlike every other method here this is **per-session, not per-graph**: it is called once per
+     * [AppGraph.signIn] with the store just opened, because the engine holds no key material of its
+     * own but reads and writes the session's encrypted protocol tables, and those live only while the
+     * session is unlocked. The "at most once per graph" note above does not apply to it.
+     *
+     * It exists on this seam rather than being built by [AppGraph] directly because the only
+     * implementation is Android's, over libsignal's JNI types, which `commonMain` cannot name. There
+     * is still no iOS implementation — the same honest gap D1 leaves everywhere else.
+     */
+    fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine
 }

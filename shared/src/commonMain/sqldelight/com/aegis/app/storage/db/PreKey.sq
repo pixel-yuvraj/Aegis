@@ -1,0 +1,39 @@
+import com.aegis.app.storage.ProtocolRecord;
+
+-- One-time prekeys — libsignal's `PreKeyStore`.
+--
+-- A batch of these is generated at registration and their *public* halves are uploaded to the relay.
+-- A peer starting a conversation claims one from the relay, and it is consumed: `record` holds the
+-- serialized `PreKeyRecord` including the **private** key, so it is an AEAD-sealed BLOB.
+--
+-- `id` is plaintext. libsignal prekey ids are small sequential integers with no relationship to any
+-- account, the relay sees them by design (they are part of the published bundle), and the id has to
+-- be the primary key because libsignal loads by id. Encrypting it would protect nothing and make the
+-- lookup impossible.
+--
+-- Rows are deleted once used — that is the whole point of a one-time prekey, and it is what limits
+-- how far back a compromise of this table can reach.
+CREATE TABLE preKey (
+    id     INTEGER NOT NULL PRIMARY KEY,
+    record BLOB AS ProtocolRecord NOT NULL
+);
+
+select:
+SELECT record FROM preKey WHERE id = ?;
+
+-- Separate from `select` on purpose: libsignal's `containsPreKey` is called on the hot decrypt path
+-- and only needs existence, so this avoids an AEAD open per call.
+countById:
+SELECT COUNT(*) FROM preKey WHERE id = ?;
+
+selectIds:
+SELECT id FROM preKey ORDER BY id;
+
+upsert:
+INSERT OR REPLACE INTO preKey(id, record) VALUES (?, ?);
+
+delete:
+DELETE FROM preKey WHERE id = ?;
+
+deleteAll:
+DELETE FROM preKey;

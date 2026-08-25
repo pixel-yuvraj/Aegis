@@ -1,0 +1,65 @@
+import com.aegis.app.storage.ProtocolRecord;
+
+-- Double Ratchet session state — libsignal's `SessionStore`.
+--
+-- Named `protocolSession` rather than `session` to keep it unambiguously separate from the app's
+-- login session (`di/AppGraph.Session`), which is a different concept with a different lifetime: a
+-- login session is per-unlock and in memory, a protocol session is per-peer-device and durable.
+--
+-- ## The most sensitive rows in the schema after the identity key
+--
+-- `record` is a serialized `SessionRecord`: the root key, the current sending and receiving chain
+-- keys, and the skipped-message keys retained for out-of-order delivery. Anyone holding it can decrypt
+-- traffic on that session, and — because of the retained skipped keys — some traffic already
+-- received. So it is an AEAD-sealed BLOB on **both** platforms; this is precisely the case D3 exists
+-- for, and it is why iOS not having SQLCipher is a documented weakness rather than an acceptable gap.
+--
+-- ## Columns
+--
+--   * `addressLookup` — blind index of `"<name>:<deviceId>"`, the primary key. Every libsignal
+--     load/store goes through this.
+--   * `nameLookup` — blind index of `name` alone, indexed. Required by the interface, not a
+--     convenience: `getSubDeviceSessions(name)` and `deleteAllSessions(name)` are both keyed on the
+--     account id across unknown device ids, and Sever needs the same reach.
+--   * `deviceId` — **plaintext**, deliberately. `getSubDeviceSessions` must return actual device
+--     numbers, and a blind index is one-way, so the device id cannot be recovered from
+--     `addressLookup`. Device ids are small integers (1, 2, 3…) shared with the relay by design, so
+--     the leak is the *count* of devices per peer, not who the peer is. Recorded here because it is
+--     the one plaintext column in this table and an auditor should not have to infer why.
+--
+-- On an imaged iOS device this yields: how many peer devices this account has sessions with, and
+-- their device numbers, under opaque per-peer index values. Not who they are. Same class of leak
+-- already documented on `message.sq` and belongs in the same phase 6 section.
+CREATE TABLE protocolSession (
+    addressLookup BLOB NOT NULL PRIMARY KEY,
+    nameLookup    BLOB NOT NULL,
+    deviceId      INTEGER NOT NULL,
+    record        BLOB AS ProtocolRecord NOT NULL
+);
+
+CREATE INDEX protocolSession_nameLookup ON protocolSession(nameLookup);
+
+selectByAddress:
+SELECT record FROM protocolSession WHERE addressLookup = ?;
+
+countByAddress:
+SELECT COUNT(*) FROM protocolSession WHERE addressLookup = ?;
+
+-- Backs both getSubDeviceSessions (device ids) and loadExistingSessions (records).
+selectByName:
+SELECT deviceId, record FROM protocolSession WHERE nameLookup = ? ORDER BY deviceId;
+
+upsert:
+INSERT OR REPLACE INTO protocolSession(addressLookup, nameLookup, deviceId, record)
+VALUES (?, ?, ?, ?);
+
+deleteByAddress:
+DELETE FROM protocolSession WHERE addressLookup = ?;
+
+-- Sever, and libsignal's deleteAllSessions(name). Deleting the row is what makes the ratchet state
+-- unrecoverable on this side; it does not and cannot affect what the peer still holds.
+deleteByName:
+DELETE FROM protocolSession WHERE nameLookup = ?;
+
+deleteAll:
+DELETE FROM protocolSession;

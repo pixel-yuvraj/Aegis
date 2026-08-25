@@ -1,0 +1,57 @@
+import com.aegis.app.storage.ProtocolRecord;
+
+-- Kyber prekeys — libsignal's `KyberPreKeyStore`, and the post-quantum half of PQXDH.
+--
+-- ## Why this table is mandatory, not optional
+--
+-- libsignal 0.86.x builds sessions with PQXDH, which augments the classical X3DH handshake with an
+-- ML-KEM (Kyber) encapsulation. `SignalProtocolStore` requires a `KyberPreKeyStore`, so there is no
+-- configuration in which this table is unused. The security property it buys is specifically against
+-- *harvest-now-decrypt-later*: an adversary recording ciphertext today against the day a quantum
+-- computer can break X25519. For an app whose users are targeted by well-resourced adversaries, that
+-- is the threat model, not a hypothetical.
+--
+-- `record` is the serialized `KyberPreKeyRecord` and holds the **private** ML-KEM key, so it is an
+-- AEAD-sealed BLOB. `id` is plaintext, same reasoning as `preKey.id`.
+--
+-- ## `usedAt`
+--
+-- Nullable timestamp rather than a boolean flag: same storage cost, and it answers "when" as well as
+-- "whether", which matters when reconstructing what an attacker who claimed a prekey could have done.
+--
+-- Note what `usedAt` does **not** do: it is bookkeeping, not replay protection. libsignal's
+-- `markKyberPreKeyUsed` contract is stricter than "has this prekey been used" — see
+-- `KyberPreKeyBaseKey.sq`, which is where the actual enforcement lives.
+CREATE TABLE kyberPreKey (
+    id     INTEGER NOT NULL PRIMARY KEY,
+    record BLOB AS ProtocolRecord NOT NULL,
+    usedAt INTEGER
+);
+
+select:
+SELECT record FROM kyberPreKey WHERE id = ?;
+
+selectAll:
+SELECT id, record FROM kyberPreKey ORDER BY id;
+
+countById:
+SELECT COUNT(*) FROM kyberPreKey WHERE id = ?;
+
+-- Ids without records; see `signedPreKey.selectIds`.
+selectIds:
+SELECT id FROM kyberPreKey ORDER BY id;
+
+selectUsedAt:
+SELECT usedAt FROM kyberPreKey WHERE id = ?;
+
+upsert:
+INSERT OR REPLACE INTO kyberPreKey(id, record, usedAt) VALUES (?, ?, NULL);
+
+markUsed:
+UPDATE kyberPreKey SET usedAt = ? WHERE id = ?;
+
+delete:
+DELETE FROM kyberPreKey WHERE id = ?;
+
+deleteAll:
+DELETE FROM kyberPreKey;

@@ -9,6 +9,9 @@ import com.aegis.app.crypto.fileSlotVaultStorage
 import com.aegis.app.crypto.platformAead
 import com.aegis.app.crypto.platformArgon2id
 import com.aegis.app.crypto.platformKeyVault
+import com.aegis.app.protocol.AndroidSignalProtocolEngine
+import com.aegis.app.protocol.ProtocolStore
+import com.aegis.app.protocol.SignalProtocolEngine
 import com.aegis.app.storage.DriverFactory
 import com.aegis.app.storage.SqlCipherDriverFactory
 
@@ -40,4 +43,9 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
     // SqlCipherDriverFactory resolves the file inside noBackupFilesDir itself, from the name; see
     // its KDoc for why SQLDelight's own useNoBackupDirectory flag cannot be used for this.
     override fun driverFactory(): DriverFactory = SqlCipherDriverFactory(appContext)
+
+    // The libsignal-backed engine over this session's protocol tables. Compile-only until a device
+    // runs it: the crypto is entirely inside libsignal's JNI .so — see AndroidSignalProtocolEngine.
+    override fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine =
+        AndroidSignalProtocolEngine(store)
 }

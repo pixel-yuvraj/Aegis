@@ -50,8 +50,25 @@ kotlin {
             implementation(libs.sqldelight.androidDriver)
             implementation(libs.sqlcipher.android)
             implementation(libs.argon2kt)
+            // The Signal Protocol. Android-only by necessity: this is an AAR with JNI .so files and
+            // has no Kotlin/Native build, which is why `protocol/`'s commonMain side is a plain
+            // interface over ByteArrays and every org.signal.* type stays inside androidMain.
+            //
+            // AGPLv3 (D10) — see the licence note on this entry in gradle/libs.versions.toml and
+            // LICENSE at the repo root.
+            //
+            // Unmeasured: the transitive `libsignal-client` jar carries desktop natives for
+            // Linux/macOS/Windows that an APK has no use for. Packaging excludes are very likely
+            // needed and are not configured here yet, because the size they would save has not been
+            // measured — that needs a real assembleRelease on a device session.
+            implementation(libs.libsignal.android)
         }
         commonMain.dependencies {
+            // The relay's data contract (D7). `api`, not `implementation`: the DTOs appear in this
+            // module's own public signatures — `SignalProtocolEngine` takes a `PreKeyBundleResponse`
+            // and returns a `PreKeyBundleUpload` and a `CipherText` — so a consumer that cannot see
+            // them cannot call it.
+            api(project(":wire"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)

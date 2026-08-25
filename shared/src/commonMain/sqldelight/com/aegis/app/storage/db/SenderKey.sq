@@ -1,0 +1,52 @@
+import com.aegis.app.storage.ProtocolRecord;
+
+-- Group sender keys — libsignal's `SenderKeyStore`.
+--
+-- ## Groups are not a feature in this build. This table exists anyway, on purpose.
+--
+-- `org.signal.libsignal.protocol.state.SignalProtocolStore` extends `SenderKeyStore`, so there is no
+-- way to construct a protocol store without one. The tempting shortcut is to throw
+-- `UnsupportedOperationException` from the two methods, since the UI only shows a "groups not yet
+-- available" placeholder.
+--
+-- That shortcut is a denial of service. `loadSenderKey`/`storeSenderKey` are reached from *inbound*
+-- message decryption, so any remote peer could crash the app on demand by sending a sender-key
+-- message — untrusted input turning into a guaranteed exception. A real minimal table costs almost
+-- nothing and removes the crash.
+--
+-- Freezing the shape now also avoids a schema migration when groups do land, which matters more than
+-- usual here: SQLDelight's `verifyMigrations` is disabled on this dev host (root cause in
+-- `shared/build.gradle.kts`), so migrations are unchecked by any test.
+--
+-- What this table does **not** mean: nothing above it implements group messaging, group membership,
+-- fan-out, or sender-key distribution. Storage exists; the feature does not.
+--
+-- ## Why one combined lookup
+--
+-- The interface only ever addresses a sender key by the exact pair `(sender address, distributionId)`
+-- — there is no enumeration method — so a single blind index over `"<name>:<deviceId>:<distributionId>"`
+-- serves every access. That keeps the `distributionId` out of the file too: it is a UUID naming a
+-- group, and a plaintext list of them on an imaged iOS device (no SQLCipher — D3) would reveal how
+-- many groups this account is in and allow correlating two accounts as members of the same one.
+--
+-- `nameLookup` is carried separately, indexed, only so Sever can drop a contact's sender keys along
+-- with their sessions and identity; the combined index alone cannot be searched by peer.
+CREATE TABLE senderKey (
+    senderKeyLookup BLOB NOT NULL PRIMARY KEY,
+    nameLookup      BLOB NOT NULL,
+    record          BLOB AS ProtocolRecord NOT NULL
+);
+
+CREATE INDEX senderKey_nameLookup ON senderKey(nameLookup);
+
+select:
+SELECT record FROM senderKey WHERE senderKeyLookup = ?;
+
+upsert:
+INSERT OR REPLACE INTO senderKey(senderKeyLookup, nameLookup, record) VALUES (?, ?, ?);
+
+deleteByName:
+DELETE FROM senderKey WHERE nameLookup = ?;
+
+deleteAll:
+DELETE FROM senderKey;

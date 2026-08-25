@@ -58,6 +58,22 @@ internal class BlindIndex(key: ByteArray) : AutoCloseable {
         return value.encodeToByteArray().useThenWipe { HmacSha256.mac(key, it) }
     }
 
+    /**
+     * The index for a value that is already bytes, such as a serialized public key.
+     *
+     * [value] is neither copied nor wiped: this overload exists for values that are public by nature
+     * (see `KyberPreKeyBaseKey.sq`), so there is nothing to protect and the caller keeps ownership.
+     *
+     * Not domain-separated from [of] — a `String` whose UTF-8 encoding equalled [value] would index
+     * identically. That is safe here only because a given index key belongs to exactly one column and
+     * every column uses exactly one of these two overloads. Mixing both against one key would need a
+     * label, with all the delimiter ambiguity the class comment above declines to take on.
+     */
+    fun of(value: ByteArray): ByteArray {
+        check(!closed) { "blind index is closed" }
+        return HmacSha256.mac(key, value)
+    }
+
     /** Wipes the index key. Idempotent; every subsequent [of] fails. */
     override fun close() {
         closed = true

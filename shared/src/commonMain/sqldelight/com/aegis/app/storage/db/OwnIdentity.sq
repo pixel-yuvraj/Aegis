@@ -1,0 +1,56 @@
+import com.aegis.app.storage.ProtocolRecord;
+
+-- This device's own Signal Protocol identity. Exactly one row, enforced by CHECK (id = 1) for the
+-- same reason `account` does it: a second identity silently shadowing the first would, on a
+-- duress-aware app, be a way to hide an account rather than a harmless bug.
+--
+-- ## What is in here
+--
+-- `identityKeyPair` is libsignal's serialized `IdentityKeyPair` — which contains the **private**
+-- identity key. It is the long-term secret that authenticates this device to every peer, so it is
+-- the most sensitive single value in the schema. It is stored as an AEAD-sealed BLOB under a column
+-- key derived from the database key, which puts it behind the full D5 chain: hardware Keystore key
+-- wrapping a password-derived KEK wrapping the database key. There is deliberately no second,
+-- separate key hierarchy for it — that would add a place to get key management wrong without
+-- putting the value behind anything the database key is not already behind.
+--
+-- `registrationId` is libsignal's local registration id: a random 14-bit number generated once at
+-- registration and sent to the relay as part of this device's prekey bundle. It is stored in
+-- plaintext because the relay learns it anyway, so encrypting it would protect nothing while making
+-- it unqueryable. It is a stable per-install number, so on iOS — where there is no SQLCipher (D3) —
+-- an attacker with a device image learns it. That is the same category of leak as `registeredAt` on
+-- `account` and belongs in the same phase 6 threat-model section.
+--
+-- ## Why the row can be absent
+--
+-- A provisioned device with no protocol identity is a real state: the slot vault and the database
+-- exist from first unlock, but the identity key pair is generated at *registration*. Code that
+-- needs it must fail loudly when it is missing rather than generate one on demand — an identity
+-- created outside registration would never be published to the relay, so every session built on it
+-- would fail in a way that looks like a network problem.
+CREATE TABLE ownIdentity (
+    id              INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    identityKeyPair BLOB AS ProtocolRecord NOT NULL,
+    registrationId  INTEGER NOT NULL,
+    createdAt       INTEGER NOT NULL
+);
+
+select:
+SELECT * FROM ownIdentity WHERE id = 1;
+
+-- Existence without decryption. Separate from `select` for a security reason, not a performance one:
+-- "is this device registered" is asked on ordinary UI paths, and answering it through `select` would
+-- AEAD-open the private identity key into the heap every time to then throw it away.
+count:
+SELECT COUNT(*) FROM ownIdentity;
+
+-- INSERT OR REPLACE rather than INSERT: re-registration on the same device replaces the identity,
+-- and the CHECK above is what stops a second one existing alongside it.
+upsert:
+INSERT OR REPLACE INTO ownIdentity(id, identityKeyPair, registrationId, createdAt)
+VALUES (1, ?, ?, ?);
+
+-- Best-effort cleanup for the kill switch. The guarantee is Keystore alias destruction; see
+-- duress/ and phase 5. Row deletion here is not the security boundary.
+deleteAll:
+DELETE FROM ownIdentity;

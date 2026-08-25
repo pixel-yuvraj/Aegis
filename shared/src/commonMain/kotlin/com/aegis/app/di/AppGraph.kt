@@ -8,6 +8,7 @@ import com.aegis.app.crypto.SlotId
 import com.aegis.app.crypto.SlotVault
 import com.aegis.app.duress.SlotResolver
 import com.aegis.app.duress.UnlockOutcome
+import com.aegis.app.protocol.SignalProtocolEngine
 import com.aegis.app.storage.AegisStore
 
 /**
@@ -80,7 +81,16 @@ class AppGraph(private val bindings: PlatformBindings) {
         val store = opened.databaseKey.use { key ->
             AegisStore.open(key, bindings.driverFactory())
         }
-        return Session(opened.slot, store).also { session = it }
+        // The engine is session-scoped: it wraps this store's protocol tables and holds no key of
+        // its own. If building it throws, close the store rather than leak an open database that no
+        // Session holds — the same ownership discipline applied to the database key just above.
+        val engine = try {
+            bindings.signalProtocolEngine(store.protocol)
+        } catch (t: Throwable) {
+            store.close()
+            throw t
+        }
+        return Session(opened.slot, store, engine).also { session = it }
     }
 
     /**
@@ -96,7 +106,7 @@ class AppGraph(private val bindings: PlatformBindings) {
 }
 
 /**
- * One unlocked account: which slot opened, and the database it opened.
+ * One unlocked account: which slot opened, the database it opened, and the protocol engine over it.
  *
  * [slot] is not decoration. It is what tells the app whether it is showing the real account or the
  * decoy, and phase 5's kill switch keys off exactly this value, so it travels with the store rather
@@ -105,6 +115,12 @@ class AppGraph(private val bindings: PlatformBindings) {
 class Session internal constructor(
     val slot: SlotId,
     val store: AegisStore,
+    /**
+     * The Signal Protocol engine for this session. Reads and writes [store]'s encrypted protocol
+     * tables, so [close] ends its usefulness too: a call after close reaches a closed adapter and
+     * throws, which is the intended fail-loud behaviour rather than a silent write under a wiped key.
+     */
+    val engine: SignalProtocolEngine,
 ) : AutoCloseable {
 
     /** True when this session is the decoy account a duress password opens. */

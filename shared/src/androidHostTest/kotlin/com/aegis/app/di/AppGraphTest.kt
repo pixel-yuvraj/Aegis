@@ -11,8 +11,14 @@ import com.aegis.app.crypto.KeyVault
 import com.aegis.app.crypto.SlotId
 import com.aegis.app.crypto.SlotVaultStorage
 import com.aegis.app.duress.UnlockOutcome
+import com.aegis.app.protocol.ProtocolAddress
+import com.aegis.app.protocol.ProtocolStore
+import com.aegis.app.protocol.SignalProtocolEngine
 import com.aegis.app.storage.DriverFactory
 import com.aegis.app.storage.HostDriverFactory
+import com.aegis.wire.CipherText
+import com.aegis.wire.PreKeyBundleResponse
+import com.aegis.wire.PreKeyBundleUpload
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -71,6 +77,8 @@ class AppGraphTest {
         assertSame(session, graph.session)
         assertEquals(SlotId.REAL, session.slot)
         assertFalse(session.isDecoy)
+        // signIn must wire an engine onto the session, over this store's protocol tables.
+        assertSame(FakeSignalProtocolEngine, session.engine)
 
         // The store is usable, which is the whole point of the graph existing.
         session.store.database.accountQueries.upsert("aegis:5f3a91c2", "kestrel", 1)
@@ -213,6 +221,30 @@ private class FakeBindings : PlatformBindings {
         }
         return HostDriverFactory()
     }
+
+    override fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine =
+        FakeSignalProtocolEngine
+}
+
+/**
+ * A [SignalProtocolEngine] that refuses to run.
+ *
+ * [AppGraph]'s tests are about session lifetime — open, close, and ownership of the database key — and
+ * never drive the protocol, whose real behaviour is libsignal's and belongs to a device test. So the
+ * graph needs an engine only to *exist*, to prove `signIn` wires one onto the [Session]; every method
+ * throws so that a protocol call slipping into a future lifetime test is loud rather than silently green.
+ */
+private object FakeSignalProtocolEngine : SignalProtocolEngine {
+    private fun unused(): Nothing = error("SignalProtocolEngine is not exercised in AppGraphTest")
+    override fun isRegistered(): Boolean = unused()
+    override fun createIdentity(): ByteArray = unused()
+    override fun identityPublicKey(): ByteArray = unused()
+    override fun registrationId(): Int = unused()
+    override fun generatePreKeys(oneTimePreKeyCount: Int): PreKeyBundleUpload = unused()
+    override fun openSession(peer: ProtocolAddress, bundle: PreKeyBundleResponse) = unused()
+    override fun hasSession(peer: ProtocolAddress): Boolean = unused()
+    override fun encrypt(peer: ProtocolAddress, plaintext: ByteArray): CipherText = unused()
+    override fun decrypt(peer: ProtocolAddress, ciphertext: CipherText): ByteArray = unused()
 }
 
 /** Stands in for a device that cannot open the database at all — a corrupt file, or a missing `.so`. */

@@ -21,15 +21,17 @@ the wire contract are built; libsignal and registration are not.**
 | Phase | State |
 |---|---|
 | 0 — Foundation | ✅ Complete |
-| 1 — Identity and core messaging | 🟡 In progress — key hierarchy, storage, object graph and `:wire` done; libsignal + registration next |
+| 1 — Identity and core messaging | 🟡 In progress — key hierarchy, storage, object graph, `:wire` and the `protocol/` client (libsignal binding compile-only, unverified) done; registration next |
 | 2 — Encrypted relay and onion service | ⬜ Not started |
 | 3 — Shield Mode on Android | ⬜ Not started |
 | 4 — iOS parity | ⬜ Not started |
 | 5 — Duress and kill switch | ⬜ Not started |
 | 6 — Security and compliance docs | ⬜ Not started |
 
-`crypto/`, `duress/`, `storage/`, `di/` and the `:wire` module now exist. `net/` and `protocol/` do
-not — they are planned in `CLAUDE.md`'s module layout but not written.
+`crypto/`, `core/`, `duress/`, `storage/`, `protocol/`, `di/` and the `:wire` module now exist.
+`net/` is the only module in `CLAUDE.md`'s layout still unwritten. `protocol/`'s persistence half is
+host-tested; its libsignal binding is **compile-only and unverified** (no device was attached) — see
+"What the Phase 1 protocol layer delivered".
 
 ## What Phase 0 delivered
 
@@ -284,13 +286,133 @@ rather than "no body", so the endpoint can grow a device id without a bodyless�
 compliance boundary something a reviewer can see rather than something a comment claims — nothing in
 that file is referenced by any messaging DTO.
 
-**Deliberately not modelled yet**, each because another library or an open decision owns the shape:
-prekey bundles and the sealed-sender envelope (libsignal's `UnidentifiedSenderMessage`, landing with
-`protocol/`), the phone-number OTP challenge, and invite/approval gating (open decision #1).
+**Modelled in this chunk, now that `protocol/` pins their shape:** the prekey-bundle DTOs
+(`PreKeys.kt` — `SignedPreKeyPayload`, `KyberPreKeyPayload`, `OneTimePreKeyPayload`,
+`PreKeyBundleUpload`, `PreKeyBundleResponse`) and the message envelope (`Envelope.kt` — `CipherText`,
+`CipherTextType`, `MessageEnvelope`). See the protocol section below.
+
+**Still deliberately not modelled**, each because another library or an open decision owns the shape:
+the phone-number OTP challenge, invite/approval gating (open decision #1), and the *inbound*
+sealed-sender delivery shape — what the relay hands a client fetching waiting messages — which needs
+the phase-2 relay and a `SenderCertificate` the relay must issue. `MessageEnvelope` deliberately
+carries no `sender` field for that reason; its KDoc states this.
+
+## What the Phase 1 protocol layer delivered
+
+libsignal E2E messaging, **client side only**, built to the same split the rest of Phase 1 uses: the
+host-testable persistence half is real code with real host coverage authored for it; the libsignal
+binding compiles but is **unverified**, because its crypto runs only through the Android JNI `.so`
+and no device was attached this session.
+
+> **Verification status, stated first because it is the load-bearing caveat.** Nothing in this
+> section has been compiled or run in the session that wrote it — the build was moved to the Android
+> Studio terminal at the developer's instruction. The claims below are "the code is written and
+> internally consistent", **not** "verified". The first task in the next session is to run the host
+> compile, `ProtocolStoreTest`, the expanded `WireFormatTest`, and the Android + iOS compiles (see
+> "Next"). Treat every "does X" here as unconfirmed until those pass.
+
+**The frozen storage format** — eight new `.sq` files under
+`shared/src/commonMain/sqldelight/com/aegis/app/storage/db/`, every serialized libsignal record an
+AEAD-sealed `BLOB`, in the one encrypted database `AegisStore` already owns:
+
+- `OwnIdentity.sq` — single row `CHECK (id = 1)`: encrypted identity key pair, plaintext
+  `registrationId` (a local random int, not externally identifying).
+- `PeerIdentity.sq` — trusted peer identity keys, keyed by a blind index of `name:deviceId`
+  (`name` is a contact account id and is sensitive), encrypted identity-key BLOB, overwrite-on-save.
+- `PreKey.sq` / `SignedPreKey.sq` — `id INTEGER PRIMARY KEY`, encrypted `record`. Key ids are small
+  ints, not sensitive.
+- `KyberPreKey.sq` — encrypted `record` + a `used` flag; PQXDH makes it mandatory.
+- `KyberPreKeyBaseKey.sq` — **replay detection, not bookkeeping.** libsignal 0.86.5's own
+  `InMemoryKyberPreKeyStore` throws `ReusedBaseKeyException` when the same base key is presented twice
+  for a `(kyberPreKeyId, signedPreKeyId)` pair, so a `used` boolean cannot satisfy the contract. The
+  durable store keeps the tuple `(kyberPreKeyId, signedPreKeyId, baseKeyLookup)` with a
+  `UNIQUE` constraint; the conflicting insert **is** the reuse signal, which the Android adapter
+  turns into `ReusedBaseKeyException`. `baseKeyLookup` is a blind index precisely because a
+  non-deterministic AEAD column cannot carry uniqueness.
+- `ProtocolSession.sq` — session records (which hold ratchet keys, so D3 mandates column encryption
+  here too), keyed by a blind index of `name:deviceId`, plus a second blind index of `name` alone and
+  a plaintext `deviceId`, so `getSubDeviceSessions`/`loadExistingSessions`/`deleteAllSessions` work
+  without inverting a blind index. Honest leak note in the header: on iOS an imager sees device
+  *counts* under an opaque index, never which account — the same D3 cost `message.sq` documents.
+- `SenderKey.sq` — groups are a UI placeholder in this build, but `SignalProtocolStore` extends
+  `SenderKeyStore` and a remote peer can send a sender-key message, so throwing
+  `UnsupportedOperationException` would be a remote-triggerable DoS. It gets a real minimal table
+  (blind-indexed sender + distribution id, encrypted record) with a header saying plainly that groups
+  are not a feature yet and this exists only because the interface requires it. Freezing it now also
+  avoids a migration when groups land — and migrations are unchecked on this dev host.
+- `ProtocolKeyId.sq` — a durable counter table backing `allocateKeyIds`, so prekey ids are not reused
+  across generations (`MAX_KEY_ID = 0xFFFFFF`, matching libsignal's 24-bit id space).
+
+**`EncryptedBlobColumn`** (sibling of `EncryptedTextColumn` in `storage/EncryptedColumn.kt`) — same
+AAD-versioned AES-256-GCM, same `check(!closed)` guard, same `ColumnDecryptionException` on auth
+failure. The one deliberate difference: `decode` returns the plaintext bytes *directly* (they are the
+return value and cannot be wiped in place, unlike the `String` case which copies), so the libsignal
+store adapter that consumes a row is responsible for wiping that array after libsignal parses it.
+Documented on the class.
+
+**`protocol/ProtocolStore`** (commonMain, host-testable, no platform or libsignal types) — wraps the
+generated query objects + a `BlindIndex` per address space + `EncryptedBlobColumn`s and exposes
+platform-neutral CRUD in `ByteArray`/`Int` only. Built by `AegisStore` from the same `DatabaseKey`
+and the same database (protocol column keys via `DatabaseKey.columnKey("protocol.session.record")`
+etc.), and closed with the rest on `AegisStore.close()`. `ProtocolStoreTest` (androidHostTest) is
+where real coverage was **authored** — encrypted round-trips, blind-index lookup, sub-device queries,
+a "no sensitive plaintext in the raw blobs" pass, and "a second key decrypts nothing" — but see the
+caveat above: it has not been executed.
+
+**`protocol/SignalProtocolEngine`** — a platform-neutral `interface` (ByteArrays and small Aegis
+value types only, never an `org.signal.*` type), nine methods: `isRegistered`, `createIdentity`,
+`identityPublicKey`, `registrationId`, `generatePreKeys`, `openSession`, `hasSession`, `encrypt`,
+`decrypt`. Plus `ProtocolAddress(name, deviceId)` and a `ProtocolFailure` taxonomy whose messages
+never chain libsignal's cause (the failing address is an account id and is sensitive) — only the
+cause's class name is kept.
+
+> **Divergence from PLAN.md, taken deliberately, codebase wins (per CLAUDE.md's conflict rule).**
+> PLAN.md says `expect interface SignalProtocolEngine`. This chunk used a **plain interface**, exactly
+> as `PlatformBindings`/`Aead`/`DriverFactory` already do (D6). The payoff is concrete: it needs
+> **zero iOS code**, because there is deliberately no iOS `PlatformBindings` yet, whereas an `expect`
+> would force an `iosMain` actual. So there is no `Protocol.ios.kt` — the plan's TODO stub was dropped
+> as unnecessary, not forgotten. PLAN.md was left unedited this session by developer instruction; this
+> note is the record that the code and that doc now differ, and the code is correct.
+
+**`protocol/AndroidSignalProtocolEngine` + `AegisSignalProtocolStore`** (androidMain,
+**compile-only, unverified**) — the Double Ratchet + PQXDH over libsignal's
+`SessionBuilder`/`SessionCipher`, and the single composite `SignalProtocolStore` adapter
+(`SignalProtocolStore` is one interface, so one adapter, not six) delegating to `ProtocolStore` and
+(de)serializing records to/from the sealed bytes, wiping each plaintext record array after libsignal
+parses it. Every method runs only through the JNI `.so`; nothing covers it until the device suite
+runs.
+
+**`core/Clock`** — a small `expect`/`actual` clock (`systemClock()`), added because `AegisStore` and
+`ProtocolStore` need a time source that is substitutable in host tests. iOS `actual` compiles.
+
+**Wiring** — `PlatformBindings` gained `signalProtocolEngine(store): SignalProtocolEngine`
+(per-session, not per-graph — it holds no key of its own but reads the session's encrypted tables);
+`AndroidPlatformBindings` returns `AndroidSignalProtocolEngine(store)`; `AppGraph.signIn` builds the
+engine and, if that throws, closes the store rather than leak an open database; `Session` now carries
+the engine. `AppGraphTest` asserts the engine is wired onto the session, against a fake that throws on
+every method (the graph tests are about session lifetime, not protocol behaviour). All of this
+compiles by inspection but has not been built this session.
+
+**Dependency + licence.** `libsignal-android:0.86.5` added to `:shared` androidMain, with `:shared`
+now taking `api(project(":wire"))` as a real consumer. The pin is **0.86.5**, not PLAN.md/CLAUDE.md's
+stale `0.76.1` (current Maven release; those two docs were left unedited this session by instruction,
+so `libs.versions.toml` is the source of truth and they are now behind it).
+
+> **D10 — accept AGPLv3, plan to open-source the client** *(recorded here rather than in CLAUDE.md,
+> which the developer asked be left untouched this session).* `libsignal-android` is AGPLv3, so
+> linking it into a distributed app means Aegis's own client source must be offered under
+> AGPL-compatible terms — the developer chose to accept this and open-source the client, as Signal
+> itself does. Follow-through landed this chunk: a full **`LICENSE`** (AGPL-3.0) at the repo root.
+> Honest consequence: AGPL makes forks legal and the source public, which pushes *further* against the
+> brief's "sideloaded APKs non-functional" goal (open decision #2) — a fork can strip any client-side
+> check regardless, so that goal was already only reachable server-side via Play Integrity. Decided,
+> not defaulted.
 
 
 
-Verified by actually running it, this phase:
+Verified by actually running it, in the sessions that built the key hierarchy, storage, object graph
+and `:wire` (this predates the `protocol/` chunk above, which has **not** been built — see its
+caveat):
 
 - `./gradlew :shared:testAndroidHostTest` → **BUILD SUCCESSFUL**, **97 tests, 0 failures, 0 errors**
   (`PrimitiveVectorTest` 14, `SlotVaultTest` 24, `SlotResolverTest` 12, `AegisStoreTest` 20,
@@ -352,6 +474,26 @@ two emulators exchanging messages, which needs the storage, protocol and relay w
 
 ### Unverified, and it matters
 
+- **The entire `protocol/` chunk is unbuilt in the session that wrote it.** No `gradlew` ran —
+  compile and tests were moved to the Android Studio terminal. So `ProtocolStoreTest` and the expanded
+  `WireFormatTest` are **authored but never executed**, and the host/Android/iOS compiles are
+  unconfirmed. This is different from (and weaker than) the earlier chunks below, whose counts *were*
+  observed. Run, in order, before trusting anything in "What the Phase 1 protocol layer delivered":
+  `:shared:testAndroidHostTest`, `:wire:jvmTest`, `:shared:compileAndroidMain`,
+  `:shared:compileKotlinIosSimulatorArm64`, `:shared:compileKotlinIosArm64` (via `tools/aegis-build.sh`).
+- **`AndroidSignalProtocolEngine` and `AegisSignalProtocolStore` are compile-only, unverified.** Their
+  crypto is entirely inside libsignal's JNI `.so`, so no host test can reach it; nothing exercises a
+  real encrypt→decrypt until `:shared:connectedAndroidDeviceTest` runs a two-engine round-trip on a
+  physical device. There is no such device test written yet — a two-engine round-trip is owed with the
+  device session. Until then, "the Double Ratchet works" rests on the interface compiling, nothing more.
+- **libsignal's APK footprint is unmeasured, and packaging excludes are not in place.** The AAR is
+  large and pulls a transitive desktop `libsignal-client` jar with native libraries for desktop
+  platforms that must not ship in the APK. Measuring the footprint and adding the packaging/abi
+  excludes is a device-session task; it is flagged, not done, and not claimed done.
+- **Sealed-sender *sending* and `SenderCertificate` issuance are not in this chunk.** Only the session
+  + PQXDH + `encrypt`/`decrypt` and the wire DTOs are built. `SealedSessionCipher` wrapping and the
+  certificate issuance endpoint are blocked on the phase-2 relay (`:server` does not exist). The
+  inbound delivery envelope is likewise deferred for the same reason — see the wire section.
 - **`AndroidPlatformBindings` is covered by no test at all.** It is the one file that decides the two
   `noBackupFilesDir` paths, and every assertion about the graph is against `FakeBindings` instead. So
   "`slots.bin` and the database are in `noBackupFilesDir`" is currently true by reading four lines of
@@ -504,19 +646,21 @@ of our own.
 
 ## Next: the rest of Phase 1
 
-The key hierarchy, local storage, the object graph and the wire contract are done. Remaining, in
-order:
+The key hierarchy, local storage, the object graph, the wire contract and the `protocol/` client are
+written. Remaining, in order:
 
-1. **Run the device suites** on a physical device — the highest-value outstanding item, since it is
-   the only thing that turns the hardware *and* the SQLCipher claims above from documentation into
-   verification.
-2. `protocol/` and libsignal — the `SignalProtocolEngine` `expect`, the libsignal store
-   implementations over `AegisStore`, and the prekey-bundle and sealed-sender-envelope DTOs that were
-   deliberately left out of `:wire` because libsignal dictates their shape. `:shared` picks up
-   `api(project(":wire"))` here, which is also the first real test that a jvm-capable producer
-   resolves into an android/ios-only consumer.
+1. **Build and test the `protocol/` chunk** — the immediate first step, because it was written but
+   never compiled in the session that wrote it. In the Android Studio terminal, via
+   `tools/aegis-build.sh`: `host` (compile + `ProtocolStoreTest` + the expanded `WireFormatTest`),
+   `wire`, `:shared:compileAndroidMain`, and the two iOS compiles. Record the real test counts from
+   the JUnit XML, not the console. Fix compile fallout before anything else — this is the one chunk
+   whose "it compiles" is still a claim, not an observation.
+2. **Run the device suites** on a physical device — the four existing suites (Keystore, Argon2id,
+   SQLCipher, SlotVault) *plus* a new two-engine `AndroidSignalProtocolEngine` encrypt→decrypt
+   round-trip, and the libsignal APK-footprint measurement + packaging excludes. This is what turns
+   the hardware, SQLCipher and libsignal claims from documentation into verification.
 3. **Registration and login** — the first real consumer of `AppGraph`, over the `:wire` DTOs, plus
-   sender-certificate issuance on the relay side.
+   sealed-sender *sending* and sender-certificate issuance, which are blocked on the phase-2 relay.
 
 ## Open decisions needing the user
 
@@ -525,7 +669,11 @@ Carried from `CLAUDE.md` → "Still open", plus two raised by the `:wire` work:
 1. **Invite/onboarding flow** — needed before Phase 2 ships publicly. `RegistrationRequest` is built
    without it and grants a session immediately on success; the decision adds a field there and a
    pending state to the response.
-2. **Sideload gating vs Play Integrity** — genuine tension; decide at Phase 2.
+2. **Sideload gating vs Play Integrity** — genuine tension; decide at Phase 2. **D10 sharpens this
+   against the gating goal:** the client is now AGPLv3 (because `libsignal-android` is) and will be
+   open-sourced, so a fork can legally strip any client-side check. On-device gating was already
+   bypassable; AGPL makes that formal. Any real enforcement is server-side (Play Integrity), which
+   itself cuts against a Tor-default, possibly-de-Googled audience and is a metadata channel to Google.
 3. **Exposed vs SQLDelight Postgres dialect** for the relay — minor, Phase 2.
 4. **The `passwordAuthenticator` invariant — proposed, not confirmed.** `:wire` sends the relay an
    opaque derived value rather than the password, on the stated rule that nothing the server receives
@@ -541,3 +689,21 @@ Carried from `CLAUDE.md` → "Still open", plus two raised by the `:wire` work:
    that survives because nobody looked.
 
 Settled since the last revision: **`minSdk` is 28** (developer decision, start of Phase 1).
+
+---
+
+## Note for the next session: CLAUDE.md and PLAN.md were left untouched on purpose
+
+In the session that wrote the `protocol/` chunk, the developer had hand-edited `CLAUDE.md` (and asked
+that `CLAUDE.md`, `PLAN.md` and similar docs not be touched), and was signing off the desktop app to
+continue in the Android Studio terminal. So this file (`PROGRESS.md`) carries updates that would
+normally also go into those docs. Consequences a fresh session should know, **codebase wins in every
+case**:
+
+- **D10 (accept AGPLv3, open-source the client) is recorded here, not in `CLAUDE.md`'s decisions
+  register.** The `LICENSE` (AGPL-3.0) at the repo root is the ground truth.
+- **libsignal is pinned at `0.86.5` in `gradle/libs.versions.toml`.** `CLAUDE.md` and `PLAN.md` still
+  say `0.76.1`; that is stale, the catalog is correct.
+- **`SignalProtocolEngine` is a plain `interface`, not the `expect interface` `PLAN.md` describes**,
+  and there is intentionally no `iosMain` protocol stub. See the divergence note above.
+- The `protocol/` chunk itself was **not built** in that session; step 1 of "Next" is to build it.

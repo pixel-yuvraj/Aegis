@@ -1,0 +1,45 @@
+-- Monotonic key-id counters — the thing that stops a prekey id being handed out twice.
+--
+-- ## Why a counter is needed at all
+--
+-- One-time prekey rows are *deleted* when consumed, which is the whole point of a one-time prekey. So
+-- "next id = max(existing id) + 1" is wrong: once a batch is exhausted the table is empty and the next
+-- batch restarts at 1, reusing ids the relay may still be serving in an old published bundle. A peer
+-- fetching that bundle would get public key A under id 5 while this device now holds private key B
+-- under id 5, and the handshake fails.
+--
+-- That is a *functional* break rather than a key-reuse break — the private half of A is genuinely gone,
+-- so nothing is decryptable that was not before — but it fails in a way that looks like a network
+-- fault, which is the failure mode this project keeps trying to avoid. Hence a counter that survives
+-- deletion. Signal's own client keeps the same value in a preference.
+--
+-- ## Shape
+--
+-- `scope` is one of a small fixed set of constants (see `ProtocolStore.KeyIdScope`), not user data.
+-- It is plaintext because it has to be the primary key, and it identifies nothing: an attacker who
+-- reads it learns the literal string "preKey".
+--
+-- `nextId` is plaintext, and it does leak something: roughly how many keys of that kind this
+-- installation has ever generated, which correlates with install age and how much the account has been
+-- used. That is the same category of leak as `ownIdentity.registrationId` and `account.registeredAt`,
+-- it matters only on iOS where there is no SQLCipher (D3), and it belongs in the same phase 6
+-- threat-model section. Encrypting it would not help: the counter has to be read and written on the
+-- registration path either way, and an AEAD column cannot be compared or incremented in SQL.
+--
+-- Absent row means "never allocated"; allocation starts at 1. Id 0 is never issued, so a 0 in a
+-- published bundle is always a bug rather than a first key.
+CREATE TABLE protocolKeyId (
+    scope  TEXT NOT NULL PRIMARY KEY,
+    nextId INTEGER NOT NULL
+);
+
+select:
+SELECT nextId FROM protocolKeyId WHERE scope = ?;
+
+upsert:
+INSERT OR REPLACE INTO protocolKeyId(scope, nextId) VALUES (?, ?);
+
+-- Best-effort cleanup for the kill switch. The guarantee is Keystore alias destruction; see duress/
+-- and phase 5.
+deleteAll:
+DELETE FROM protocolKeyId;

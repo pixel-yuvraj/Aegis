@@ -87,3 +87,71 @@ internal class EncryptedTextColumn(
         const val AAD_PREFIX = "aegis.col.v1/"
     }
 }
+
+/**
+ * A SQLDelight adapter that stores a [ProtocolRecord] column as an AEAD-sealed `BLOB`.
+ *
+ * The binary sibling of [EncryptedTextColumn], for the `protocol/` tables: libsignal records
+ * (identity key pairs, prekeys, `SessionRecord`s) serialize to bytes, not text, and putting them
+ * through a `String` round trip would corrupt them. Everything [EncryptedTextColumn] documents about
+ * the AAD applies unchanged — **including the same AAD prefix and format version**, deliberately, so
+ * the two adapters share one column-label namespace and a `message.body` ciphertext still cannot be
+ * replayed into `protocolSession.record` or vice versa. Column labels are a storage format: renaming
+ * one makes existing rows fail authentication.
+ *
+ * ## The one difference that matters: decode cannot wipe
+ *
+ * [EncryptedTextColumn.decode] wipes the decrypted array because it copies out of it into a `String`.
+ * Here the decrypted array *is* the return value, so wiping it would hand back zeros. That moves the
+ * responsibility to the caller, and the values in question are private keys and ratchet state — the
+ * most sensitive plaintext in the app.
+ *
+ * So every read path in `protocol/` must wipe [ProtocolRecord.bytes] once libsignal has parsed it,
+ * typically via `useThenWipe`. libsignal's record constructors copy what they need, so wiping
+ * immediately after construction is safe. This is a convention the type system does not enforce; it
+ * is checked by review and by the "no plaintext outlives the read" tests, and it is the reason
+ * [ProtocolRecord] exists as a named type rather than a bare `ByteArray` that would be easy to leak
+ * without noticing.
+ */
+internal class EncryptedBlobColumn(
+    private val column: String,
+    key: ByteArray,
+    private val aead: Aead,
+) : ColumnAdapter<ProtocolRecord, ByteArray>, AutoCloseable {
+
+    private val key: ByteArray = key.copyOf()
+    private var closed = false
+
+    /** Same prefix and version as [EncryptedTextColumn]; see the note on the class. */
+    private val aad: ByteArray = "$AAD_PREFIX$column".encodeToByteArray()
+
+    override fun decode(databaseValue: ByteArray): ProtocolRecord {
+        check(!closed) { "column '$column' adapter is closed" }
+        val plaintext = aead.open(key, databaseValue, aad)
+            ?: throw ColumnDecryptionException(column)
+        return ProtocolRecord(plaintext)
+    }
+
+    /**
+     * Does **not** wipe [value]. The caller owns the plaintext — it usually came from libsignal's
+     * `serialize()` and the caller is mid-way through a store operation that may still need it — so
+     * wiping here would be a surprise mutation of someone else's array.
+     */
+    override fun encode(value: ProtocolRecord): ByteArray {
+        // See EncryptedTextColumn.encode: a wiped key is thirty-two zeros, and AES-GCM under it
+        // still produces valid-looking ciphertext, so a use-after-close would silently write
+        // records anyone can open.
+        check(!closed) { "column '$column' adapter is closed" }
+        return aead.seal(key, value.bytes, aad)
+    }
+
+    /** Wipes the column key. Idempotent; every subsequent [encode] or [decode] fails. */
+    override fun close() {
+        closed = true
+        key.wipe()
+    }
+
+    private companion object {
+        const val AAD_PREFIX = "aegis.col.v1/"
+    }
+}

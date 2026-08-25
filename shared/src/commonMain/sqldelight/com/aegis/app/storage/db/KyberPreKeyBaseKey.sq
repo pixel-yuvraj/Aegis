@@ -1,0 +1,62 @@
+-- Replay detection for PQXDH handshakes. This table is a security control, not bookkeeping.
+--
+-- ## The contract this exists to satisfy
+--
+-- libsignal's `KyberPreKeyStore.markKyberPreKeyUsed(kyberPreKeyId, signedPreKeyId, baseKey)` is
+-- required to throw `ReusedBaseKeyException` when the *same* base key is presented twice for the same
+-- `(kyberPreKeyId, signedPreKeyId)` pair. libsignal 0.86.5's own reference
+-- `InMemoryKyberPreKeyStore` keeps a `Map<Pair<Integer, Integer>, Set<ECPublicKey>>` for exactly
+-- this — the interface is not satisfied by a `used` boolean on `kyberPreKey`, because a signed prekey
+-- legitimately serves many handshakes with *different* base keys and each of those must succeed.
+--
+-- `baseKey` is the initiating peer's ephemeral public key from the incoming PreKeySignalMessage. A
+-- repeat means the same handshake message is being replayed, which is a peer-controlled input, so
+-- failing to detect it is not a cosmetic gap.
+--
+-- ## Why `baseKeyLookup` is a blind index and not an encrypted column
+--
+-- Because detection *is* an equality test. The AEAD used for sealed columns is randomised — two seals
+-- of the same plaintext differ — so an encrypted column cannot carry a uniqueness constraint and
+-- cannot be compared without decrypting every candidate row. A blind index (HMAC under a key derived
+-- from the database key) is deterministic, so equality survives, and it can be part of the primary
+-- key. Same primitive `contact.lookup` already uses; no new mechanism.
+--
+-- The base key is a *public* key, so blind-indexing it is not a downgrade in confidentiality of a
+-- secret. It is still indexed rather than stored raw so that an iOS device image (no SQLCipher — D3)
+-- does not hand over a list of the ephemeral keys that have talked to this device, which would be
+-- correlatable against anything the relay logged.
+--
+-- ## Enforcement
+--
+-- The PRIMARY KEY is the enforcement: the insert conflicting *is* the reuse signal. The store layer
+-- checks `countSeen` first so the reuse path is an ordinary branch rather than an exception whose
+-- message has to be parsed, and the constraint remains as the backstop that makes a missed check a
+-- crash rather than a silent accept.
+--
+-- ## Unbounded growth, acknowledged
+--
+-- This table grows by one row per successful inbound handshake and nothing prunes it. Pruning is not
+-- free to get right: rows may only be dropped once the corresponding `signedPreKeyId` is retired past
+-- any window in which a replay could still be accepted, and signed-prekey rotation is not implemented
+-- in this phase. Deliberately left growing rather than pruned on a guess — a wrong prune re-opens the
+-- replay window. Owed a bounded retention policy before phase 6.
+CREATE TABLE kyberPreKeyBaseKey (
+    kyberPreKeyId  INTEGER NOT NULL,
+    signedPreKeyId INTEGER NOT NULL,
+    baseKeyLookup  BLOB NOT NULL,
+    seenAt         INTEGER NOT NULL,
+    PRIMARY KEY (kyberPreKeyId, signedPreKeyId, baseKeyLookup)
+);
+
+countSeen:
+SELECT COUNT(*) FROM kyberPreKeyBaseKey
+WHERE kyberPreKeyId = ? AND signedPreKeyId = ? AND baseKeyLookup = ?;
+
+-- Plain INSERT, not INSERT OR IGNORE: a conflict here means the caller skipped `countSeen`, and that
+-- should fail loudly rather than be swallowed into a successful-looking replay.
+insert:
+INSERT INTO kyberPreKeyBaseKey(kyberPreKeyId, signedPreKeyId, baseKeyLookup, seenAt)
+VALUES (?, ?, ?, ?);
+
+deleteAll:
+DELETE FROM kyberPreKeyBaseKey;

@@ -1,0 +1,42 @@
+import com.aegis.app.storage.ProtocolRecord;
+
+-- Signed prekeys — libsignal's `SignedPreKeyStore`.
+--
+-- Unlike one-time prekeys these are *not* consumed on use; one is current at a time and is rotated
+-- periodically, with the previous generation kept for a grace period so messages already in flight
+-- against the old one still decrypt. That is why `selectAll` exists: libsignal's
+-- `loadSignedPreKeys()` is part of the interface, and rotation policy needs to see the set.
+--
+-- `record` is the serialized `SignedPreKeyRecord` and contains the **private** key, so it is an
+-- AEAD-sealed BLOB. `id` is plaintext for the same reason as `preKey.id`: the relay is given it in
+-- the published bundle, and libsignal loads by it.
+--
+-- Rotation is not implemented in this phase. Nothing here schedules or enforces it — the table shape
+-- supports it, which is a different claim.
+CREATE TABLE signedPreKey (
+    id     INTEGER NOT NULL PRIMARY KEY,
+    record BLOB AS ProtocolRecord NOT NULL
+);
+
+select:
+SELECT record FROM signedPreKey WHERE id = ?;
+
+selectAll:
+SELECT id, record FROM signedPreKey ORDER BY id;
+
+countById:
+SELECT COUNT(*) FROM signedPreKey WHERE id = ?;
+
+-- Ids without records, so allocating the next id does not have to AEAD-open every private key in the
+-- table to read the integer next to it. Same reason `preKey.selectIds` exists.
+selectIds:
+SELECT id FROM signedPreKey ORDER BY id;
+
+upsert:
+INSERT OR REPLACE INTO signedPreKey(id, record) VALUES (?, ?);
+
+delete:
+DELETE FROM signedPreKey WHERE id = ?;
+
+deleteAll:
+DELETE FROM signedPreKey;

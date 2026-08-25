@@ -126,6 +126,138 @@ class WireFormatTest {
     }
 
     @Test
+    fun `a prekey bundle upload round-trips and encodes every binary field as base64`() {
+        val upload = PreKeyBundleUpload(
+            registrationId = 4242,
+            deviceId = 1,
+            identityKey = sampleBytes,
+            signedPreKey = SignedPreKeyPayload(id = 7, publicKey = sampleBytes, signature = sampleBytes),
+            kyberPreKey = KyberPreKeyPayload(id = 9, publicKey = sampleBytes, signature = sampleBytes),
+            oneTimePreKeys = listOf(
+                OneTimePreKeyPayload(id = 1, publicKey = sampleBytes),
+                OneTimePreKeyPayload(id = 2, publicKey = sampleBytes),
+            ),
+        )
+        assertRoundTrips(upload)
+        // Every binary field, including the ones nested in the payloads, must be base64 not a number
+        // array — the whole point of the file-level UseSerializers annotation on PreKeys.kt.
+        assertEncodedAsBase64(WireJson.encodeToString(upload))
+    }
+
+    @Test
+    fun `a prekey bundle upload tolerates an empty one-time prekey list`() {
+        // A rotation that only refreshes the signed and Kyber prekeys is legitimate; see the DTO KDoc.
+        assertRoundTrips(
+            PreKeyBundleUpload(
+                registrationId = 0,
+                deviceId = 1,
+                identityKey = sampleBytes,
+                signedPreKey = SignedPreKeyPayload(1, sampleBytes, sampleBytes),
+                kyberPreKey = KyberPreKeyPayload(1, sampleBytes, sampleBytes),
+                oneTimePreKeys = emptyList(),
+            ),
+        )
+    }
+
+    @Test
+    fun `a prekey bundle response round-trips with and without a one-time prekey`() {
+        val exhausted = PreKeyBundleResponse(
+            registrationId = 4242,
+            deviceId = 1,
+            identityKey = sampleBytes,
+            signedPreKey = SignedPreKeyPayload(7, sampleBytes, sampleBytes),
+            kyberPreKey = KyberPreKeyPayload(9, sampleBytes, sampleBytes),
+        )
+        assertRoundTrips(exhausted)
+        assertRoundTrips(exhausted.copy(oneTimePreKey = OneTimePreKeyPayload(1, sampleBytes)))
+        assertEncodedAsBase64(WireJson.encodeToString(exhausted))
+    }
+
+    @Test
+    fun `a ciphertext round-trips, names its type, and encodes its body as base64`() {
+        val ciphertext = CipherText(CipherTextType.PREKEY, sampleBytes)
+        assertRoundTrips(ciphertext)
+        val json = WireJson.encodeToString(ciphertext)
+        assertEncodedAsBase64(json)
+        // The enum is on the wire by name, not by its libsignal number: the numbers translate only at
+        // the libsignal boundary, so a name change here would be a silent interop break.
+        assertTrue("\"type\":\"PREKEY\"" in json, "ciphertext type must serialize by name: $json")
+    }
+
+    @Test
+    fun `a message envelope round-trips and carries no outer sender field`() {
+        val envelope = MessageEnvelope(
+            recipient = AccountId("acct_1"),
+            recipientDeviceId = 1,
+            ciphertext = CipherText(CipherTextType.MESSAGE, sampleBytes),
+            envelopeId = "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+        )
+        assertRoundTrips(envelope)
+        // Sealed sender puts the sender inside the encrypted body; an outer sender field would defeat it
+        // at the exact layer it exists to protect. Guarded like WireError's no-free-text rule.
+        val fields = (0 until MessageEnvelope.serializer().descriptor.elementsCount)
+            .map { MessageEnvelope.serializer().descriptor.getElementName(it) }
+        assertFalse("sender" in fields, "MessageEnvelope must not carry an outer sender: $fields")
+    }
+
+    @Test
+    fun `prekey payloads reject a negative id`() {
+        // -1 is libsignal's NULL_PRE_KEY_ID sentinel; on the wire "no one-time prekey" is null, so a -1
+        // arriving as a real id means the sentinel was serialized by mistake.
+        assertFailsWith<IllegalArgumentException> { SignedPreKeyPayload(-1, sampleBytes, sampleBytes) }
+        assertFailsWith<IllegalArgumentException> { KyberPreKeyPayload(-1, sampleBytes, sampleBytes) }
+        assertFailsWith<IllegalArgumentException> { OneTimePreKeyPayload(-1, sampleBytes) }
+    }
+
+    @Test
+    fun `a prekey bundle rejects duplicate one-time prekey ids`() {
+        assertFailsWith<IllegalArgumentException> {
+            PreKeyBundleUpload(
+                registrationId = 0,
+                deviceId = 1,
+                identityKey = sampleBytes,
+                signedPreKey = SignedPreKeyPayload(1, sampleBytes, sampleBytes),
+                kyberPreKey = KyberPreKeyPayload(1, sampleBytes, sampleBytes),
+                oneTimePreKeys = listOf(
+                    OneTimePreKeyPayload(5, sampleBytes),
+                    OneTimePreKeyPayload(5, sampleBytes),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `a bundle rejects a device id below one`() {
+        assertFailsWith<IllegalArgumentException> {
+            PreKeyBundleResponse(
+                registrationId = 0,
+                deviceId = 0,
+                identityKey = sampleBytes,
+                signedPreKey = SignedPreKeyPayload(1, sampleBytes, sampleBytes),
+                kyberPreKey = KyberPreKeyPayload(1, sampleBytes, sampleBytes),
+            )
+        }
+    }
+
+    @Test
+    fun `an empty ciphertext body is rejected`() {
+        // A zero-length body is never a real message and would let a caller smuggle a routing-only
+        // envelope past the type; rejecting it keeps CipherText meaning what it says.
+        assertFailsWith<IllegalArgumentException> { CipherText(CipherTextType.MESSAGE, ByteArray(0)) }
+    }
+
+    @Test
+    fun `a message envelope rejects a device id below one and an empty envelope id`() {
+        val ciphertext = CipherText(CipherTextType.MESSAGE, sampleBytes)
+        assertFailsWith<IllegalArgumentException> {
+            MessageEnvelope(AccountId("acct_1"), 0, ciphertext, "e")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            MessageEnvelope(AccountId("acct_1"), 1, ciphertext, "")
+        }
+    }
+
+    @Test
     fun `an unknown key is rejected rather than ignored`() {
         val withExtra = """{"code":"UNAUTHENTICATED","retryAfterSeconds":null,"leak":"x"}"""
         assertFailsWith<SerializationException> { WireJson.decodeFromString<WireError>(withExtra) }

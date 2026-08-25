@@ -25,6 +25,10 @@ junit = "4.13.2"
 kotlin = "2.4.10"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.11.0"
+# The Signal Protocol. 0.86.5 is the current release on Maven Central (lastUpdated 20251117);
+# docs/PLAN.md originally pinned 0.76.1, which was already ten minor versions stale by the time
+# this landed. See the libsignal-android entry below for the licence consequence.
+libsignal = "0.86.5"
 material3 = "1.11.0-alpha07"
 sqlcipher = "4.9.0"
 sqldelight = "2.1.0"
@@ -82,6 +86,28 @@ sqldelight-sqliteDriver = { module = "app.cash.sqldelight:sqlite-driver", versio
 # classes and is not what we want. Android only — there is no Kotlin/Native build, which is the
 # whole reason D3 puts column-level AEAD on both platforms rather than relying on this.
 sqlcipher-android = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher" }
+
+# The Signal Protocol (Double Ratchet, X3DH/PQXDH, sealed sender). The AAR, not the
+# `libsignal-client` jar the brief originally named: that one is the JVM build and ships no Android
+# native libraries, so it would compile and then fail to load at runtime on a device.
+#
+# ## Licence: AGPLv3 (decision D10)
+#
+# Confirmed in the 0.86.5 POM's <licenses> block, published by Signal Messenger LLC. Linking this
+# into a distributed application puts Aegis's own client source under AGPL-compatible terms, which
+# is why LICENSE at the repo root is AGPL-3.0. That was a deliberate choice, not an accident of
+# dependency selection: an auditable, open-source client is an asset for the threat model this app
+# is built for. It does mean forks are legal, which is one more reason the "sideloaded APKs are
+# non-functional" goal cannot be met client-side (open decision 2).
+#
+# ## Footprint, unmeasured
+#
+# The AAR is ~128 MB and pulls transitive `org.signal:libsignal-client:0.86.5` (~106 MB), which
+# carries the Java API *and* desktop natives for Linux/macOS/Windows that an APK has no use for.
+# Packaging excludes and ABI filtering are almost certainly needed. Neither is configured yet and
+# neither has been measured — that needs a real assembleRelease, which needs the device session.
+# Android only: there is no Kotlin/Native build, and the iOS route is chosen at phase 4 per D1.
+libsignal-android = { module = "org.signal:libsignal-android", version.ref = "libsignal" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
