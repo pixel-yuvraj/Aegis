@@ -21,7 +21,7 @@ the wire contract are built; libsignal and registration are not.**
 | Phase | State |
 |---|---|
 | 0 — Foundation | ✅ Complete |
-| 1 — Identity and core messaging | 🟡 In progress — key hierarchy, storage, object graph, `:wire`, `protocol/` **and the device suites** done and **verified on a physical device 2026-08-30** (36/36, incl. the two-engine libsignal round-trip and real SQLCipher); registration/login + dev relay next |
+| 1 — Identity and core messaging | 🟡 In progress — **code complete 2026-08-30**: device suites 36/36, dev relay, net/ client, registration/login orchestration + screens all built and verified; the only unrun step is the app-on-device end-to-end demo against the relay |
 | 2 — Encrypted relay and onion service | ⬜ Not started |
 | 3 — Shield Mode on Android | ⬜ Not started |
 | 4 — iOS parity | ⬜ Not started |
@@ -629,21 +629,26 @@ of our own.
 
 ## Next: the rest of Phase 1
 
-The key hierarchy, local storage, the object graph, the wire contract, the `protocol/` client and the
-**device verification** are all written and verified. Remaining:
+The key hierarchy, local storage, the object graph, the wire contract, the `protocol/` client, the
+device verification **and** the registration/login flow (dev relay, net/ client, orchestration,
+screens) are all built. Remaining:
 
 1. ~~Build and test the `protocol/` chunk~~ — **DONE 2026-08-25.** `host` 136/0/0 (`ProtocolStoreTest`
-   39), `wire` 22/0/0, both iOS klibs compile; the one fix was test-scaffolding only. See the
-   verification list. The libsignal runtime crypto stays device-only and is verified in step 2.
+   39), `wire` 22/0/0, both iOS klibs compile; the one fix was test-scaffolding only.
 2. ~~Run the device suites on a physical device~~ — **DONE 2026-08-30.** All five suites (Keystore,
    Argon2id, SQLCipher, SlotVault, and the two-engine `AndroidSignalProtocolEngine` round-trip),
-   36/36 on a Redmi Note 13, plus the APK-footprint measurement and packaging excludes. See the
-   resolved bullets in "Unverified, and it matters". Two device-only build/runtime bugs found and
-   fixed along the way (AGP 9 global-synthetics workaround; SQLCipher pragma timing).
-3. **Registration and login** — the first real consumer of `AppGraph`, over the `:wire` DTOs, plus a
-   minimal plaintext Ktor dev relay (`:server`) so registration is end-to-end demoable (user decision
-   2026-08-30), and sealed-sender *sending* + sender-certificate issuance. The full encrypted relay
-   with Postgres/Tor remains phase 2.
+   36/36 on a Redmi Note 13, plus the APK-footprint measurement and packaging excludes. Two
+   device-only build/runtime bugs found and fixed along the way (AGP 9 global-synthetics
+   workaround; SQLCipher pragma timing — see the resolved bullets in "Unverified, and it matters").
+3. ~~Registration and login~~ — **CODE DONE 2026-08-30.** `:server` (minimal plaintext Ktor dev relay
+   over `:wire`: register/login/recovery/sender-cert-stub/prekey publish+fetch/envelope relay,
+   curl-smoke-tested), `net/` (RelayClient + Ktor client), `AppGraph.register/login` orchestration
+   with 7 host tests, and the Register/Login screens threaded with the graph. Host 143/0/0, wire
+   22/0/0, APK + both iOS klibs + `:server` compile. **What is NOT yet done:** running the app on a
+   device against the relay — the demo step. The emulator reaches the dev relay at `10.0.2.2:8080`
+   (hardcoded in `AndroidPlatformBindings`); a physical device needs the dev host's LAN IP. And the
+   sender-certificate endpoint returns a stub — real libsignal `ServerCertificate` issuance is the
+   relay's phase-2 work, along with Postgres/Tor/ack semantics.
 
 ## Open decisions needing the user
 

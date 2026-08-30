@@ -216,21 +216,18 @@ Work through these phases in order, each should be independently demoable.
 
 0. **Foundation** — *done*. Scaffold stripped, Android+iOS targets only, theme and branding,
    navigation skeleton across all destinations, SQLDelight verified under AGP 9.
-1. **Identity and core messaging** — *in progress*. The key hierarchy (D5, D9), local storage (D3),
-   the object graph (D6) and the wire contract (D7) are **built**: `crypto/` primitives, the two-slot
-   `SlotVault` over a fixed-size `slots.bin`, `duress/SlotResolver`, `storage/` — the five-table
-   SQLDelight schema, `EncryptedTextColumn` + `BlindIndex` adapters keyed by `DatabaseKey.columnKey`,
-   the SQLCipher Android driver and the plain native iOS one — `di/` — `AppGraph` over a
-   `PlatformBindings` interface, `AndroidPlatformBindings` as the only place that resolves the
-   `noBackupFilesDir` paths, and `AegisApplication` owning one graph per process — and `:wire`:
-   strict `WireJson`, base64 binary fields, a deliberately message-less `WireError`, and the
-   registration / login / recovery / sender-certificate / ID-document DTOs. 97 passing
-   `androidHostTest`s and 12 passing `:wire:jvmTest`s. The four `androidDeviceTest` suites compile but
-   have **never been run** — no device was available — so the real Keystore, the real Argon2id and the
-   real SQLCipher are unverified, and `AndroidPlatformBindings` is covered by nothing. No UI consumes
-   the graph yet, and nothing consumes `:wire` yet. Next: libsignal E2E messaging (which brings the
-   prekey and sealed-sender-envelope DTOs `:wire` deliberately left out), then registration with
-   phone/ID verification and sender-certificate issuance.
+1. **Identity and core messaging** — *code complete; on-device demo unrun*. Built and verified
+   (2026-08-30): the key hierarchy, two-slot `SlotVault`, `duress/SlotResolver`, the SQLDelight schema
+   with `ColumnAdapter` AEAD + SQLCipher, `AppGraph`/`PlatformBindings`, `:wire` (strict `WireJson`,
+   base64 binaries, message-less `WireError`, registration/login/recovery/sender-cert/prekey/envelope
+   DTOs), the `protocol/` libsignal client, a minimal plaintext Ktor **dev relay** (`:server`, in-memory,
+   curl-smoke-tested), the **net/** relay client, `AppGraph.register/login` orchestration, and the
+   Register/Login screens threaded with the graph. **All five `androidDeviceTest` suites pass 36/36 on
+   a physical device** (real Keystore/Argon2id/SQLCipher/libsignal two-engine round-trip). Host 143
+   tests, wire 22, APK + iOS klibs + server compile. **Not yet done:** running the app on a device
+   against the dev relay (the demo — the emulator base URL `10.0.2.2:8080` is in
+   `AndroidPlatformBindings`), and real sender-certificate issuance (the dev relay returns a stub;
+   that and Postgres/Tor land in phase 2).
 2. **Encrypted relay and onion service** — Ktor relay with encrypted message storage, exposed
    via Tor v3 onion service. Razorpay verification lands here.
 3. **Shield Mode on Android** — default-on routing, including registration traffic. Arti spike
