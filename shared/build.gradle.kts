@@ -27,6 +27,13 @@ kotlin {
        compileSdk = libs.versions.android.compileSdk.get().toInt()
        minSdk = libs.versions.android.minSdk.get().toInt()
 
+       // libsignal-android 0.86.5 requires core library desugaring on every Android variant that
+       // carries it. In this AGP-9 KMP DSL the switch is a property on the android extension
+       // (KotlinMultiplatformAndroidLibraryExtension.enableCoreLibraryDesugaring), not the
+       // compileOptions { isCoreLibraryDesugaringEnabled } of the traditional plugin. The matching
+       // runtime is added to the coreLibraryDesugaring configuration in the dependencies {} block.
+       enableCoreLibraryDesugaring = true
+
        compilerOptions {
            jvmTarget = JvmTarget.JVM_11
        }
@@ -145,4 +152,8 @@ sqldelight {
 
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
+    // Runtime for enableCoreLibraryDesugaring above. String-invoked rather than a generated
+    // accessor: the coreLibraryDesugaring configuration is created by AGP once the flag is set,
+    // and the string form does not depend on an accessor having been generated for it.
+    "coreLibraryDesugaring"(libs.desugar.jdk.libs)
 }

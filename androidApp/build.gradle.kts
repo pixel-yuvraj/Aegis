@@ -17,6 +17,10 @@ dependencies {
 
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
+
+    // :shared brings libsignal-android onto this app's runtime classpath transitively, and its AAR
+    // metadata requires core library desugaring enabled here too (see compileOptions below).
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
 }
 
 android {
@@ -47,6 +51,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+        isCoreLibraryDesugaringEnabled = true
     }
     buildFeatures {
         compose = true
