@@ -52,7 +52,8 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
         AndroidSignalProtocolEngine(store)
 
     // The dev relay for the phase-1 demo. The emulator reaches the dev host's loopback at 10.0.2.2;
-    // a physical device would need this host's LAN IP, and phase 2 replaces the whole URL with the
-    // relay's .onion address.
-    override fun relayClient(): RelayClient = KtorRelayClient("http://10.0.2.2:8080")
+    // a physical device needs this host's LAN IP, and phase 2 replaces the whole URL with the
+    // relay's .onion address. 10.11.17.32 is the dev host's Wi-Fi address (2026-08-30) — a one-off
+    // demo override; the emulator value is below in the comment for the next session.
+    override fun relayClient(): RelayClient = KtorRelayClient("http://10.11.17.32:8080")
 }

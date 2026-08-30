@@ -650,6 +650,25 @@ screens) are all built. Remaining:
    sender-certificate endpoint returns a stub — real libsignal `ServerCertificate` issuance is the
    relay's phase-2 work, along with Postgres/Tor/ack semantics.
 
+### Handoff: the on-device demo (task #4)
+
+Everything is built; the app has never run against the relay. To demo in a fresh session:
+
+1. Start the relay: `AEGIS_RELAY_PORT=8080 ./gradlew :server:run` (in a background terminal).
+2. The app's relay URL is currently `http://10.11.17.32:8080` in
+   `shared/.../di/AndroidPlatformBindings.kt` — the dev host's Wi-Fi IP on 2026-08-30. If it has
+   changed, replace it and rebuild `tools/aegis-build.sh apk`. (The emulator value is
+   `http://10.0.2.2:8080`.)
+3. Attach the phone via USB (USB debugging on, screen unlocked, authorize the RSA prompt if asked).
+   It dropped off `adb` at the end of 2026-08-30's session — expect to reconnect.
+4. `adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk` (a USB install prompt
+   appears on the phone — approve it).
+5. Launch Aegis → Onboarding → "Create account" → fill the form (real + duress passwords must
+   differ) → the recovery code screen appears (proof the relay + vault + identity + prekeys all
+   worked) → continue → log in → Conversations.
+6. Caveats: the phone and dev host must be on the same Wi-Fi, and Windows Firewall must allow
+   inbound TCP 8080 to Java. If registration fails with a relay error, check the firewall first.
+
 ## Open decisions needing the user
 
 Carried from `CLAUDE.md` → "Still open", plus two raised by the `:wire` work:
