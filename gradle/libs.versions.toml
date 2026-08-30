@@ -27,8 +27,12 @@ composeMultiplatform = "1.11.1"
 desugar-jdk-libs = "2.1.5"
 junit = "4.13.2"
 kotlin = "2.4.10"
+# Ktor, the relay framework. 3.2.0 per docs/PLAN.md's dependency research. Server-side only in
+# phase 1 (the minimal plaintext dev relay, :server); the client net/ module uses the Ktor client.
+ktor = "3.2.0"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.11.0"
+logback = "1.5.8"
 # The Signal Protocol. 0.86.5 is the current release on Maven Central (lastUpdated 20251117);
 # docs/PLAN.md originally pinned 0.76.1, which was already ten minor versions stale by the time
 # this landed. See the libsignal-android entry below for the licence consequence.
@@ -75,6 +79,20 @@ desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref 
 # around the reference C implementation, so it cannot run in androidHostTest (no .so on the
 # host JVM) and cannot serve iOS. The iOS Argon2id route is deferred to phase 4 per D1.
 argon2kt = { module = "com.lambdapioneer.argon2kt:argon2kt", version.ref = "argon2kt" }
+
+# The relay (:server) and the client's net/ module. Ktor server for the minimal phase-1 dev relay
+# (plaintext HTTP, in-memory accounts — the encrypted Postgres/Tor relay is phase 2); Ktor client
+# for the shared net/ layer. Both speak the :wire DTOs through the one WireJson.
+ktor-server-core = { module = "io.ktor:ktor-server-core", version.ref = "ktor" }
+ktor-server-netty = { module = "io.ktor:ktor-server-netty", version.ref = "ktor" }
+ktor-server-content-negotiation = { module = "io.ktor:ktor-server-content-negotiation", version.ref = "ktor" }
+ktor-server-call-logging = { module = "io.ktor:ktor-server-call-logging", version.ref = "ktor" }
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
+ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 
 # Local encrypted storage. The Android driver is wrapped by SQLCipher in phase 1;
 # iOS uses app-layer AEAD via ColumnAdapters instead (decision D3).
