@@ -37,6 +37,17 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // libsignal-client (the desktop JVM jar, pulled transitively by libsignal-android)
+            // bundles native builds for every platform. Only the Android lib/*.so must ship.
+            // The desktop .dylib/.dll and the *_testing .so are bloat AND ship test builds of
+            // the crypto library. Measured: 702MB debug APK, ~420MB of which is these.
+            excludes += "**/*.dylib"
+            excludes += "**/*.dll"
+        }
+        jniLibs {
+            // libsignal's testing-build JNI lives under lib/<abi>/libsignal_jni_testing.so and
+            // must never reach a device.
+            excludes += "**/libsignal_jni_testing.so"
         }
     }
     buildTypes {

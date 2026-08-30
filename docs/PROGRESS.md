@@ -21,7 +21,7 @@ the wire contract are built; libsignal and registration are not.**
 | Phase | State |
 |---|---|
 | 0 — Foundation | ✅ Complete |
-| 1 — Identity and core messaging | 🟡 In progress — key hierarchy, storage, object graph, `:wire` and the `protocol/` client done and **host-verified** (libsignal runtime crypto still device-only, unverified); device suites + registration next |
+| 1 — Identity and core messaging | 🟡 In progress — key hierarchy, storage, object graph, `:wire`, `protocol/` **and the device suites** done and **verified on a physical device 2026-08-30** (36/36, incl. the two-engine libsignal round-trip and real SQLCipher); registration/login + dev relay next |
 | 2 — Encrypted relay and onion service | ⬜ Not started |
 | 3 — Shield Mode on Android | ⬜ Not started |
 | 4 — iOS parity | ⬜ Not started |
@@ -484,17 +484,8 @@ two emulators exchanging messages, which needs the storage, protocol and relay w
   `SQLITE_MISMATCH` during setup, so the security assertions never ran); production and those
   assertions were untouched and now execute. This supersedes the earlier "authored but never
   executed" status. The libsignal **runtime crypto** is still unverified — see the next bullet.
-- **`AndroidSignalProtocolEngine` and `AegisSignalProtocolStore` are compile-only, unverified.** Their
-  crypto is entirely inside libsignal's JNI `.so`, so no host test can reach it; nothing exercises a
-  real encrypt→decrypt until `:shared:connectedAndroidDeviceTest` runs a two-engine round-trip on a
-  physical device. A two-engine round-trip test (`AndroidSignalProtocolEngineDeviceTest`) now exists in
-  the working tree, but it is **untracked and has never been compiled or run** — it must be compiled and
-  executed on a physical device before "the Double Ratchet works" rests on anything more than the
-  interface compiling.
-- **libsignal's APK footprint is unmeasured, and packaging excludes are not in place.** The AAR is
-  large and pulls a transitive desktop `libsignal-client` jar with native libraries for desktop
-  platforms that must not ship in the APK. Measuring the footprint and adding the packaging/abi
-  excludes is a device-session task; it is flagged, not done, and not claimed done.
+- **~~`AndroidSignalProtocolEngine` and `AegisSignalProtocolStore` are compile-only, unverified.~~ RESOLVED 2026-08-30.** The two-engine round-trip (`AndroidSignalProtocolEngineDeviceTest`) **passed on a physical device** (Redmi Note 13, `2406ERN9CI`, API 36) as part of the 36/36 device run — two engines handshake and ratchet in both directions over the real JNI `.so`. "The Double Ratchet works" now rests on observation, not the interface compiling.
+- **~~libsignal's APK footprint is unmeasured, and packaging excludes are not in place.~~ RESOLVED 2026-08-30.** Measured: the debug app APK was **702 MB**, of which ~443 MB was the transitive desktop `libsignal-client` jar's bloat — 317 MB of `libsignal_jni_testing.so` (test builds of the crypto JNI, across 4 ABIs) plus ~126 MB of macOS `.dylib` / Windows `.dll` natives at the APK root. Packaging excludes added in **both** `androidApp/build.gradle.kts` (jniLibs `**/libsignal_jni_testing.so`; resources `**/*.dylib`, `**/*.dll`) and `shared/build.gradle.kts` (the device-test APK was 702 MB too). Verified at the entry level: the bloat is absent from both APKs (raw-byte scan). **Known AGP 9.0.1 quirk, unresolved:** the *on-disk* debug APK keeps its length (~660 MB) because AGP zeroes the removed entries' region instead of truncating the file — a ~316 MB hole of `0x00` that is not a zip entry. Shipped content is correct; the on-disk size is a debug-packaging artifact. Check whether a clean/release build writes the file at its true (~343 MB) size before trusting the disk size as the footprint.
 - **Sealed-sender *sending* and `SenderCertificate` issuance are not in this chunk.** Only the session
   + PQXDH + `encrypt`/`decrypt` and the wire DTOs are built. `SealedSessionCipher` wrapping and the
   certificate issuance endpoint are blocked on the phase-2 relay (`:server` does not exist). The
@@ -528,24 +519,11 @@ two emulators exchanging messages, which needs the storage, protocol and relay w
   compliance public key whose private half the messaging server does not hold — needs the vault's key
   management designed first, and is a wire change to that one request. Recorded in the DTO's KDoc too.
   Do not describe the compliance vault as "the relay cannot read ID documents"; today it can.
-- **The four device suites have never been run.** `Argon2idDeviceTest`, `KeyVaultDeviceTest`,
-  `SlotVaultDeviceTest` and `SqlCipherStoreDeviceTest` compile, but `adb devices` was empty for the
-  whole of this phase, so **the real Android Keystore, the real Argon2id, the real SQLCipher and the
-  real on-disk file paths are untested**. Everything claimed above about hardware-backed keys,
-  StrongBox, non-exportability, alias independence, destruction being terminal, and whole-file
-  encryption rests on reading the platform documentation, not on observing the platform. Run these
-  before trusting any of it:
-
-  ```
-  ./gradlew :shared:connectedAndroidDeviceTest
-  ```
-
-  On an emulator they will pass with `KeyProtectionLevel.SOFTWARE`, which is a legitimate emulator
-  result and is reported rather than asserted — but a software-backed key means the whole hierarchy
-  is unprotected against a device image, so **the hardware claims need a physical device**.
-  `SqlCipherStoreDeviceTest` is the one that matters most for storage: nothing on the host can see
-  whether the file on disk is actually encrypted, and its central assertion is that the file does
-  **not** begin with the plain-SQLite magic `SQLite format 3 `.
+- **~~The four device suites have never been run.~~ RESOLVED 2026-08-30.** `Argon2idDeviceTest`, `KeyVaultDeviceTest`, `SlotVaultDeviceTest`, `SqlCipherStoreDeviceTest` and `AndroidSignalProtocolEngineDeviceTest` — **all 36 tests pass on a physical device** (Redmi Note 13, `2406ERN9CI`, API 36). The real Android Keystore (incl. the StrongBox path where hardware provides it), the real Argon2id, the real SQLCipher and the real on-disk file paths are now **observed, not assumed**. `SqlCipherStoreDeviceTest`'s central storage claim verified: the file on disk does **not** begin with the plain-SQLite magic `SQLite format 3 `, reopens under the same derived key and refuses a different one, and lives in `noBackupFilesDir`.
+  - Two device-runtime bugs were found and fixed on the way, both only visible on hardware:
+    - **D8 global-synthetics** — AGP 9.0.1's `KmpAndroidTestImpl` hardcodes `enableGlobalSynthetics=false`/`enableApiModeling=false` for the KMP device-test variant, so dexing libsignal's Java-17 records failed. Workaround: a reflection block in `shared/build.gradle.kts` flips both flags on the internal component before AGP registers the dexing transforms (no DSL knob exists). Verify it can be deleted when AGP is bumped.
+    - **SQLCipher pragma timing** — setting `PRAGMA secure_delete`/`PRAGMA foreign_keys` in the `SQLiteDatabaseHook.postKey` either threw (`SQLiteConnection.execute` rejects PRAGMA statements with "Queries can be performed using SQLiteDatabase query or rawQuery methods only.") or was silently overridden (`setForeignKeyModeFromConfiguration` forces `foreign_keys` to match the config default `false` *after* postKey). Fix: both pragmas moved to `onConfigure` via `SQLiteDatabase.rawExecSQL` (the `executeRaw` path), which runs after the open sequence. See the KDoc in `SqlCipherDriverFactory.kt`.
+  - The `passwordAuthenticator`-shaped and `secure_delete`-mode caveats from the old list still stand (see below) — this run did not assert the raw-key path, only that the DB opens and round-trips at a sane speed.
 - **Nothing asserts that SQLCipher took the raw-key path.** The key is handed over as
   `x'<64 hex>'` — 67 bytes, the exact width SQLCipher's raw-key detection wants — specifically to skip
   256,000 rounds of PBKDF2-HMAC-SHA512 on every open, which would only be stretching an input that is
@@ -651,19 +629,21 @@ of our own.
 
 ## Next: the rest of Phase 1
 
-The key hierarchy, local storage, the object graph, the wire contract and the `protocol/` client are
-written, **and the protocol chunk's host + compile checks now pass** (2026-08-25). Remaining, in order:
+The key hierarchy, local storage, the object graph, the wire contract, the `protocol/` client and the
+**device verification** are all written and verified. Remaining:
 
 1. ~~Build and test the `protocol/` chunk~~ — **DONE 2026-08-25.** `host` 136/0/0 (`ProtocolStoreTest`
    39), `wire` 22/0/0, both iOS klibs compile; the one fix was test-scaffolding only. See the
    verification list. The libsignal runtime crypto stays device-only and is verified in step 2.
-2. **Run the device suites** on a physical device — the four existing suites (Keystore, Argon2id,
-   SQLCipher, SlotVault) *plus* the two-engine `AndroidSignalProtocolEngine` encrypt→decrypt round-trip
-   (`AndroidSignalProtocolEngineDeviceTest` — present but untracked and never compiled/run), and the
-   libsignal APK-footprint measurement + packaging excludes. This is what turns
-   the hardware, SQLCipher and libsignal claims from documentation into verification.
-3. **Registration and login** — the first real consumer of `AppGraph`, over the `:wire` DTOs, plus
-   sealed-sender *sending* and sender-certificate issuance, which are blocked on the phase-2 relay.
+2. ~~Run the device suites on a physical device~~ — **DONE 2026-08-30.** All five suites (Keystore,
+   Argon2id, SQLCipher, SlotVault, and the two-engine `AndroidSignalProtocolEngine` round-trip),
+   36/36 on a Redmi Note 13, plus the APK-footprint measurement and packaging excludes. See the
+   resolved bullets in "Unverified, and it matters". Two device-only build/runtime bugs found and
+   fixed along the way (AGP 9 global-synthetics workaround; SQLCipher pragma timing).
+3. **Registration and login** — the first real consumer of `AppGraph`, over the `:wire` DTOs, plus a
+   minimal plaintext Ktor dev relay (`:server`) so registration is end-to-end demoable (user decision
+   2026-08-30), and sealed-sender *sending* + sender-certificate issuance. The full encrypted relay
+   with Postgres/Tor remains phase 2.
 
 ## Open decisions needing the user
 

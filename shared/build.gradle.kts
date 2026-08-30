@@ -1,3 +1,4 @@
+import java.lang.reflect.Field
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -48,6 +49,19 @@ kotlin {
        }.configure {
            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
        }
+
+       // Strip the desktop and *_testing natives the transitive libsignal-client jar carries
+       // (see the libsignal dependency comment above). The device-test APK this target produces
+       // was 702 MB without these.
+       packaging {
+           jniLibs {
+               excludes += "**/libsignal_jni_testing.so"
+           }
+           resources {
+               excludes += "**/*.dylib"
+               excludes += "**/*.dll"
+           }
+       }
     }
 
     sourceSets {
@@ -64,10 +78,11 @@ kotlin {
             // AGPLv3 (D10) — see the licence note on this entry in gradle/libs.versions.toml and
             // LICENSE at the repo root.
             //
-            // Unmeasured: the transitive `libsignal-client` jar carries desktop natives for
-            // Linux/macOS/Windows that an APK has no use for. Packaging excludes are very likely
-            // needed and are not configured here yet, because the size they would save has not been
-            // measured — that needs a real assembleRelease on a device session.
+            // The transitive `libsignal-client` jar carries native builds for every platform,
+            // including *_testing builds. Packaging excludes below strip the desktop .dylib/.dll and
+            // the *_testing .so from both the app APK and the device-test APK. Measured 2026-08-30:
+            // without them the debug app APK was 702 MB and the androidDeviceTest APK 702 MB, of
+            // which ~443 MB was those files.
             implementation(libs.libsignal.android)
         }
         commonMain.dependencies {
@@ -111,6 +126,55 @@ kotlin {
         }
         iosMain.dependencies {
             implementation(libs.sqldelight.nativeDriver)
+        }
+    }
+}
+
+// AGP 9.0.1 workaround: the instrumented-test variant of the KMP android library plugin
+// (com.android.kotlin.multiplatform.library) hardcodes enableGlobalSynthetics=false and
+// enableApiModeling=false on its KmpAndroidTestImpl component, and there is no DSL knob to
+// override it. The main module gets both from android.enableApiModelingAndGlobalSynthetics in
+// gradle.properties, but the device-test component ignores that flag entirely. With core library
+// desugaring enabled (required by libsignal-android's AAR metadata), dexing libsignal-client's
+// Java 17 records then fails inside :shared:mergeExtDexAndroidDeviceTest with "Attempt to create a
+// global synthetic for 'Record desugaring' without a global-synthetics consumer".
+//
+// This flips the two flags on the internal component before AGP registers the dexing transforms,
+// so the device-test variant gets the same global-synthetics dexing pipeline as the main module.
+// Reflection on AGP internals is deliberate and contained to this build file; if a future AGP
+// fixes the hardcoding, the block below becomes a no-op (the reflection just stops finding the
+// fields) and can be deleted.
+androidComponents {
+    onVariants { variant ->
+        fun findField(cls: Class<*>, name: String): Field? {
+            var c: Class<*>? = cls
+            while (c != null) {
+                try {
+                    return c.getDeclaredField(name)
+                } catch (_: NoSuchFieldException) {
+                    c = c.superclass
+                }
+            }
+            return null
+        }
+        try {
+            // Unwrap the analytics wrapper to reach the internal KmpVariantImpl.
+            var target: Any = variant
+            findField(target.javaClass, "delegate")?.let { delegateField ->
+                delegateField.isAccessible = true
+                target = delegateField.get(variant) as? Any ?: return@onVariants
+            }
+            val deviceTest = target.javaClass.methods
+                .firstOrNull { it.name == "getAndroidDeviceTest" && it.parameterCount == 0 }
+                ?.invoke(target) ?: return@onVariants
+            listOf("enableGlobalSynthetics", "enableApiModeling").forEach { fieldName ->
+                findField(deviceTest.javaClass, fieldName)?.let { field ->
+                    field.isAccessible = true
+                    field.set(deviceTest, true)
+                }
+            }
+        } catch (e: Exception) {
+            logger.warn("Aegis build: could not enable global synthetics for androidDeviceTest (${e.message})")
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.aegis.app.storage
 
 import android.content.Context
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import com.aegis.app.storage.db.AegisDatabase
@@ -84,28 +85,48 @@ class SqlCipherDriverFactory(
                 // covers. Revisit only with a measured need.
                 false,
             ),
+            callback = PragmaCallback,
         )
     }
 
     /**
-     * Per-connection pragmas, applied after keying.
-     *
-     * `postKey` rather than `preKey` because both statements are ordinary SQLite pragmas and the
-     * database is not readable until the key is set.
+     * Passed to [SupportOpenHelperFactory] for the passphrase mechanism. Deliberately a no-op: the
+     * per-connection pragmas used to live in `postKey`, but that runs *before* `SQLiteConnection.open`
+     * finishes, and after it returns sqlcipher calls `setForeignKeyModeFromConfiguration`, which
+     * forces `PRAGMA foreign_keys` to match the configuration's `foreignKeyConstraintsEnabled`
+     * (default false) — overriding anything postKey set. `onConfigure` in [PragmaCallback] runs
+     * after the whole open sequence, which is where the pragmas actually stick. Verified on-device
+     * 2026-08-30, the first time this driver ever ran on hardware.
      */
     private object PragmaHook : SQLiteDatabaseHook {
-
         override fun preKey(connection: SQLiteConnection) = Unit
+        override fun postKey(connection: SQLiteConnection) = Unit
+    }
 
-        override fun postKey(connection: SQLiteConnection) {
+    /**
+     * Applies the per-connection pragmas via `SupportSQLiteOpenHelper.Callback.onConfigure`, which
+     * sqlcipher invokes *after* the connection-open sequence (postKey and the foreign-keys reset),
+     * so both settings survive for the connection's lifetime. This is also the AOSP-documented
+     * place for `PRAGMA foreign_keys`.
+     */
+    private object PragmaCallback : AndroidSqliteDriver.Callback(AegisDatabase.Schema) {
+        override fun onConfigure(db: SupportSQLiteDatabase) {
+            super.onConfigure(db)
+            // rawExecSQL, not execSQL: execSQL routes PRAGMA through SQLiteStatement.executeUpdateDelete,
+            // whose native path rejects statements that declare result columns with "Queries can be
+            // performed using SQLiteDatabase query or rawQuery methods only." (verified on-device
+            // 2026-08-30). rawExecSQL routes through statement.executeRaw — the same path the library
+            // itself uses for PRAGMAs. The cast is safe: this driver always opens sqlcipher's
+            // implementation of SupportSQLiteDatabase.
+            val sqlite = db as net.zetetic.database.sqlcipher.SQLiteDatabase
             // Overwrite deleted content rather than just unlinking it from the b-tree. Best-effort
             // against the storage layer, not a guarantee: flash wear-levelling can leave the old
             // page physically present whatever SQLite writes. The guarantee remains key destruction.
-            connection.execute("PRAGMA secure_delete = ON;", emptyArray(), null)
+            sqlite.rawExecSQL("PRAGMA secure_delete = ON;")
             // SQLite defaults foreign keys OFF, per connection, and SQLDelight's Callback does not
             // turn them on. Without this the ON DELETE CASCADE clauses in conversation and message
             // are inert, and severing a contact would leave its messages behind.
-            connection.execute("PRAGMA foreign_keys = ON;", emptyArray(), null)
+            sqlite.rawExecSQL("PRAGMA foreign_keys = ON;")
         }
     }
 
