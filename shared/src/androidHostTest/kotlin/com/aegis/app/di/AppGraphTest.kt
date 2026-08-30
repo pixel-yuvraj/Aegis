@@ -11,14 +11,23 @@ import com.aegis.app.crypto.KeyVault
 import com.aegis.app.crypto.SlotId
 import com.aegis.app.crypto.SlotVaultStorage
 import com.aegis.app.duress.UnlockOutcome
+import com.aegis.app.net.RelayClient
 import com.aegis.app.protocol.ProtocolAddress
 import com.aegis.app.protocol.ProtocolStore
 import com.aegis.app.protocol.SignalProtocolEngine
 import com.aegis.app.storage.DriverFactory
 import com.aegis.app.storage.HostDriverFactory
+import com.aegis.wire.AccountId
 import com.aegis.wire.CipherText
+import com.aegis.wire.LoginRequest
+import com.aegis.wire.LoginResponse
+import com.aegis.wire.MessageEnvelope
 import com.aegis.wire.PreKeyBundleResponse
 import com.aegis.wire.PreKeyBundleUpload
+import com.aegis.wire.RecoveryRequest
+import com.aegis.wire.RegistrationRequest
+import com.aegis.wire.RegistrationResponse
+import com.aegis.wire.SenderCertificateResponse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -224,6 +233,24 @@ private class FakeBindings : PlatformBindings {
 
     override fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine =
         FakeSignalProtocolEngine
+
+    override fun relayClient(): RelayClient = FakeRelayClient
+}
+
+/**
+ * A [RelayClient] that refuses to run, mirroring [FakeSignalProtocolEngine]: the graph's tests are
+ * about session lifetime, and the relay is exercised where the network actually happens.
+ */
+private object FakeRelayClient : RelayClient {
+    private fun unused(): Nothing = error("RelayClient is not exercised in AppGraphTest")
+    override suspend fun register(request: RegistrationRequest): RegistrationResponse = unused()
+    override suspend fun login(request: LoginRequest): LoginResponse = unused()
+    override suspend fun recover(request: RecoveryRequest): LoginResponse = unused()
+    override suspend fun senderCertificate(token: String): SenderCertificateResponse = unused()
+    override suspend fun publishPreKeys(token: String, bundle: PreKeyBundleUpload) = unused()
+    override suspend fun fetchPreKeys(accountId: AccountId): PreKeyBundleResponse = unused()
+    override suspend fun sendEnvelope(token: String, envelope: MessageEnvelope) = unused()
+    override suspend fun fetchEnvelopes(token: String): List<MessageEnvelope> = unused()
 }
 
 /**

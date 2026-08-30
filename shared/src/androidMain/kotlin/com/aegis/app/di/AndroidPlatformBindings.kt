@@ -9,6 +9,8 @@ import com.aegis.app.crypto.fileSlotVaultStorage
 import com.aegis.app.crypto.platformAead
 import com.aegis.app.crypto.platformArgon2id
 import com.aegis.app.crypto.platformKeyVault
+import com.aegis.app.net.KtorRelayClient
+import com.aegis.app.net.RelayClient
 import com.aegis.app.protocol.AndroidSignalProtocolEngine
 import com.aegis.app.protocol.ProtocolStore
 import com.aegis.app.protocol.SignalProtocolEngine
@@ -48,4 +50,9 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
     // runs it: the crypto is entirely inside libsignal's JNI .so — see AndroidSignalProtocolEngine.
     override fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine =
         AndroidSignalProtocolEngine(store)
+
+    // The dev relay for the phase-1 demo. The emulator reaches the dev host's loopback at 10.0.2.2;
+    // a physical device would need this host's LAN IP, and phase 2 replaces the whole URL with the
+    // relay's .onion address.
+    override fun relayClient(): RelayClient = KtorRelayClient("http://10.0.2.2:8080")
 }

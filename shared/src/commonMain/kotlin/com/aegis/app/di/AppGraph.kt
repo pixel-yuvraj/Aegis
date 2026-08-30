@@ -8,8 +8,14 @@ import com.aegis.app.crypto.SlotId
 import com.aegis.app.crypto.SlotVault
 import com.aegis.app.duress.SlotResolver
 import com.aegis.app.duress.UnlockOutcome
+import com.aegis.app.net.PasswordAuthenticator
+import com.aegis.app.net.RelayClient
+import com.aegis.app.net.RelayException
 import com.aegis.app.protocol.SignalProtocolEngine
 import com.aegis.app.storage.AegisStore
+import com.aegis.wire.AccountId
+import com.aegis.wire.LoginRequest
+import com.aegis.wire.RegistrationRequest
 
 /**
  * The object graph (decision D6).
@@ -52,6 +58,9 @@ class AppGraph(private val bindings: PlatformBindings) {
 
     /** Login. The only intended caller of `SlotVault.unlockSlot`; see its KDoc for why. */
     val slotResolver: SlotResolver by lazy { SlotResolver(slotVault) }
+
+    /** The relay client, for registration, login and messaging. */
+    val relayClient: RelayClient by lazy { bindings.relayClient() }
 
     /** The open database, or `null` when locked. */
     var session: Session? = null
@@ -103,6 +112,121 @@ class AppGraph(private val bindings: PlatformBindings) {
         session?.close()
         session = null
     }
+
+    /**
+     * Registers a new account end-to-end and opens its session.
+     *
+     * Order matters: the vault is provisioned first because the identity key sent to the relay is
+     * minted by the just-opened session's engine (it writes to the session's encrypted protocol
+     * tables). The decoy key is closed immediately — phase 5 seeds the decoy database, and until
+     * then holding it is a live root key protecting nothing.
+     *
+     * **Dev-relay caveat, stated honestly:** if the relay steps fail, the vault is already
+     * provisioned and the session is signed out, so the local half exists without a server account.
+     * Production registration (phase 2) must make this transactional; the dev relay is not worth
+     * that complexity. On success the relay token is *not* retained — the caller shows the recovery
+     * code and the user then logs in through [login].
+     *
+     * Callers must run this off the main thread (Argon2id + the relay round-trip).
+     */
+    suspend fun register(
+        username: String,
+        realPassword: CharArray,
+        duressPassword: CharArray,
+        phoneNumber: String,
+        oneTimePreKeyCount: Int = 20,
+    ): RegistrationResult {
+        val provisioned = try {
+            slotVault.provision(realPassword, duressPassword)
+        } catch (e: IllegalStateException) {
+            return RegistrationResult.AlreadyProvisioned
+        } catch (e: IllegalArgumentException) {
+            // Real and duress passwords equal — the scheme would be silently disabled.
+            return RegistrationResult.InvalidInput
+        }
+        provisioned.decoy.close()
+
+        val session = try {
+            signIn(UnlockOutcome.Opened(SlotId.REAL, provisioned.real))
+        } catch (t: Throwable) {
+            return RegistrationResult.Failed
+        }
+
+        val bundle = try {
+            session.engine.createIdentity()
+            session.engine.generatePreKeys(oneTimePreKeyCount)
+        } catch (t: Throwable) {
+            signOut()
+            return RegistrationResult.Failed
+        }
+
+        val registration = try {
+            relayClient.register(
+                RegistrationRequest(
+                    username = username.trim(),
+                    passwordAuthenticator = PasswordAuthenticator.derive(username, realPassword),
+                    phoneNumber = phoneNumber,
+                    identityPublicKey = bundle.identityKey,
+                ),
+            )
+        } catch (e: RelayException) {
+            signOut()
+            return RegistrationResult.Failed
+        }
+
+        try {
+            relayClient.publishPreKeys(registration.sessionToken, bundle)
+        } catch (e: RelayException) {
+            signOut()
+            return RegistrationResult.Failed
+        }
+
+        return RegistrationResult.Registered(registration.accountId, registration.recoveryCode)
+    }
+
+    /**
+     * Logs in: unlocks the local vault and opens the session, then (best-effort) obtains a relay
+     * session token.
+     *
+     * The local unlock is the security gate and the relay call is not allowed to fail the login — a
+     * relay outage must not lock the user out of the account on their own device. [LoginResult]
+     * therefore carries the token as `null` when the relay is unreachable, and messaging is
+     * unavailable until it is.
+     *
+     * Callers must run this off the main thread (Argon2id, twice — both slots — plus a network call).
+     */
+    suspend fun login(username: String, password: CharArray): LoginResult {
+        val unlock = slotResolver.unlock(password)
+        if (unlock !is UnlockOutcome.Opened) return LoginResult.Rejected
+        val session = signIn(unlock)
+        val token = try {
+            relayClient.login(LoginRequest(username.trim(), PasswordAuthenticator.derive(username, password)))
+                .sessionToken
+        } catch (e: RelayException) {
+            null
+        }
+        return LoginResult.Opened(session, token)
+    }
+}
+
+/** The outcome of [AppGraph.register]. */
+sealed interface RegistrationResult {
+    /** The relay account exists and the session is open. [recoveryCode] is shown once and never stored. */
+    data class Registered(val accountId: AccountId, val recoveryCode: String) : RegistrationResult
+    /** The device already has a provisioned vault — a second local account would destroy the first. */
+    data object AlreadyProvisioned : RegistrationResult
+    /** The two passwords were equal, or another caller error made provisioning impossible. */
+    data object InvalidInput : RegistrationResult
+    /** Vault open, identity or relay step failed; nothing is left open. */
+    data object Failed : RegistrationResult
+}
+
+/** The outcome of [AppGraph.login]. */
+sealed interface LoginResult {
+    /** The local session is open; [relayToken] is null only when the relay was unreachable. */
+    data class Opened(val session: Session, val relayToken: String?) : LoginResult
+    /** Neither slot matched the password. */
+    data object Rejected : LoginResult
 }
 
 /**

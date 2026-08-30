@@ -4,6 +4,7 @@ import com.aegis.app.crypto.Aead
 import com.aegis.app.crypto.Argon2id
 import com.aegis.app.crypto.KeyVault
 import com.aegis.app.crypto.SlotVaultStorage
+import com.aegis.app.net.RelayClient
 import com.aegis.app.protocol.ProtocolStore
 import com.aegis.app.protocol.SignalProtocolEngine
 import com.aegis.app.storage.DriverFactory
@@ -67,4 +68,14 @@ interface PlatformBindings {
      * is still no iOS implementation — the same honest gap D1 leaves everywhere else.
      */
     fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine
+
+    /**
+     * The relay client.
+     *
+     * The implementation is common code (`KtorRelayClient`); what is platform-dependent is the base
+     * URL — the Android emulator reaches the phase-1 dev relay at `http://10.0.2.2:8080`, a physical
+     * device needs the dev host's LAN IP, and phase 2's relay is a `.onion` address. That choice
+     * lives here so common code never hardcodes a host.
+     */
+    fun relayClient(): RelayClient
 }

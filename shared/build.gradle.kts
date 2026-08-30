@@ -71,6 +71,7 @@ kotlin {
             implementation(libs.sqldelight.androidDriver)
             implementation(libs.sqlcipher.android)
             implementation(libs.argon2kt)
+            implementation(libs.ktor.client.okhttp)
             // The Signal Protocol. Android-only by necessity: this is an AAR with JNI .so files and
             // has no Kotlin/Native build, which is why `protocol/`'s commonMain side is a plain
             // interface over ByteArrays and every org.signal.* type stays inside androidMain.
@@ -102,6 +103,12 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.sqldelight.runtime)
             implementation(libs.sqldelight.coroutines)
+            // The relay client (net/). Ktor client resolves the platform engine from the classpath:
+            // okhttp on Android (androidMain), darwin on iOS (iosMain). ContentNegotiation with the
+            // shared WireJson is the one config both client and server use.
+            implementation(libs.ktor.client.core)
+            implementation(libs.ktor.client.content.negotiation)
+            implementation(libs.ktor.serialization.kotlinx.json)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -126,6 +133,7 @@ kotlin {
         }
         iosMain.dependencies {
             implementation(libs.sqldelight.nativeDriver)
+            implementation(libs.ktor.client.darwin)
         }
     }
 }
