@@ -20,6 +20,15 @@ plugins {
 // contract without touching a keystore or a database. If something here needs a platform API, it
 // does not belong here.
 kotlin {
+    // R8 9.0.32 (bundled with AGP 9.0.1) predates Kotlin 2.4.10 and crashes rewriting the metadata
+    // of kotlinx.serialization's `$$serializer` classes ("Unexpected error during rewriting of
+    // Kotlin metadata", surfaced as 'Error while dexing' in :androidApp). Forcing an older metadata
+    // version lets the toolchain parse it. Revisit when AGP is bumped to a version whose R8
+    // understands Kotlin 2.4 metadata — this flag should then be deleted.
+    compilerOptions {
+        freeCompilerArgs.add("-Xmetadata-version=2.1.0")
+    }
+
     jvm()
 
     listOf(

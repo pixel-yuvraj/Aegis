@@ -27,9 +27,12 @@ composeMultiplatform = "1.11.1"
 desugar-jdk-libs = "2.1.5"
 junit = "4.13.2"
 kotlin = "2.4.10"
-# Ktor, the relay framework. 3.2.0 per docs/PLAN.md's dependency research. Server-side only in
-# phase 1 (the minimal plaintext dev relay, :server); the client net/ module uses the Ktor client.
-ktor = "3.2.0"
+# Ktor, the relay framework. Started at 3.2.0 per docs/PLAN.md's dependency research, bumped to
+# 3.2.1 because 3.2.0's ktor-client-core carries a `Messages` class with a backticked field name
+# containing spaces, which D8 (AGP 9.0.1) rejects for DEX < 040 ("Space characters in SimpleName").
+# Server-side in phase 1 (the minimal plaintext dev relay, :server); the client net/ module uses the
+# Ktor client.
+ktor = "3.2.1"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.11.0"
 logback = "1.5.8"

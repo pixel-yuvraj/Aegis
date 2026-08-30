@@ -13,7 +13,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            App()
+            // The one graph for the process lives on the Application; this is where it reaches
+            // composition.
+            App((application as AegisApplication).graph)
         }
     }
 }

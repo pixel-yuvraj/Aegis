@@ -90,35 +90,6 @@ fun OnboardingScreen(nav: Navigator, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun RegisterScreen(nav: Navigator, modifier: Modifier = Modifier) {
-    ScreenScaffold(
-        headline = "Create account",
-        body = "Phase 1. Username and password, phone verification, and identity document " +
-            "capture for legal compliance. A one-time recovery code is issued here.",
-        modifier = modifier,
-    ) {
-        OutlinedButton(onClick = { nav.resetTo(Screen.Conversations) }) {
-            Text("Skip to app (placeholder)")
-        }
-    }
-}
-
-@Composable
-fun LoginScreen(nav: Navigator, modifier: Modifier = Modifier) {
-    ScreenScaffold(
-        headline = "Unlock",
-        body = "Phase 1. Username and password, unwrapping the local database key. " +
-            "Phase 5 adds the duress password to this same field — one field, two outcomes, " +
-            "with no visible difference between them.",
-        modifier = modifier,
-    ) {
-        OutlinedButton(onClick = { nav.resetTo(Screen.Conversations) }) {
-            Text("Skip to app (placeholder)")
-        }
-    }
-}
-
-@Composable
 fun ConversationsScreen(nav: Navigator, modifier: Modifier = Modifier) {
     ScreenScaffold(
         headline = "Conversations",

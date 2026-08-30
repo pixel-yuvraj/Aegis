@@ -13,6 +13,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import com.aegis.app.di.AppGraph
 import com.aegis.app.ui.navigation.Navigator
 import com.aegis.app.ui.navigation.Screen
 import com.aegis.app.ui.screens.AddContactScreen
@@ -27,13 +28,14 @@ import com.aegis.app.ui.screens.SettingsScreen
 /**
  * The app shell: one app bar, one back affordance, one destination at a time.
  *
+ * [graph] is nullable only for the Compose preview; a running app always passes the process graph.
+ *
  * TODO(phase 1): wire system/predictive back into [Navigator.pop], and hoist the navigator
- * into the [com.aegis.app.di.AppGraph] so a lock event can call `resetTo(Screen.Login)`
- * from outside composition.
+ * into [AppGraph] so a lock event can call `resetTo(Screen.Login)` from outside composition.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AegisApp(modifier: Modifier = Modifier) {
+fun AegisApp(graph: AppGraph? = null, modifier: Modifier = Modifier) {
     val nav = remember { Navigator(Screen.Onboarding) }
     val screen = nav.current
 
@@ -69,8 +71,8 @@ fun AegisApp(modifier: Modifier = Modifier) {
             val content = Modifier.padding(insets)
             when (screen) {
                 Screen.Onboarding -> OnboardingScreen(nav, content)
-                Screen.Register -> RegisterScreen(nav, content)
-                Screen.Login -> LoginScreen(nav, content)
+                Screen.Register -> RegisterScreen(nav, graph, content)
+                Screen.Login -> LoginScreen(nav, graph, content)
                 Screen.Conversations -> ConversationsScreen(nav, content)
                 is Screen.Chat -> ChatScreen(screen, content)
                 Screen.AddContact -> AddContactScreen(content)
