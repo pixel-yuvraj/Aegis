@@ -487,8 +487,10 @@ two emulators exchanging messages, which needs the storage, protocol and relay w
 - **`AndroidSignalProtocolEngine` and `AegisSignalProtocolStore` are compile-only, unverified.** Their
   crypto is entirely inside libsignal's JNI `.so`, so no host test can reach it; nothing exercises a
   real encrypt→decrypt until `:shared:connectedAndroidDeviceTest` runs a two-engine round-trip on a
-  physical device. There is no such device test written yet — a two-engine round-trip is owed with the
-  device session. Until then, "the Double Ratchet works" rests on the interface compiling, nothing more.
+  physical device. A two-engine round-trip test (`AndroidSignalProtocolEngineDeviceTest`) now exists in
+  the working tree, but it is **untracked and has never been compiled or run** — it must be compiled and
+  executed on a physical device before "the Double Ratchet works" rests on anything more than the
+  interface compiling.
 - **libsignal's APK footprint is unmeasured, and packaging excludes are not in place.** The AAR is
   large and pulls a transitive desktop `libsignal-client` jar with native libraries for desktop
   platforms that must not ship in the APK. Measuring the footprint and adding the packaging/abi
@@ -656,8 +658,9 @@ written, **and the protocol chunk's host + compile checks now pass** (2026-08-25
    39), `wire` 22/0/0, both iOS klibs compile; the one fix was test-scaffolding only. See the
    verification list. The libsignal runtime crypto stays device-only and is verified in step 2.
 2. **Run the device suites** on a physical device — the four existing suites (Keystore, Argon2id,
-   SQLCipher, SlotVault) *plus* a new two-engine `AndroidSignalProtocolEngine` encrypt→decrypt
-   round-trip, and the libsignal APK-footprint measurement + packaging excludes. This is what turns
+   SQLCipher, SlotVault) *plus* the two-engine `AndroidSignalProtocolEngine` encrypt→decrypt round-trip
+   (`AndroidSignalProtocolEngineDeviceTest` — present but untracked and never compiled/run), and the
+   libsignal APK-footprint measurement + packaging excludes. This is what turns
    the hardware, SQLCipher and libsignal claims from documentation into verification.
 3. **Registration and login** — the first real consumer of `AppGraph`, over the `:wire` DTOs, plus
    sealed-sender *sending* and sender-certificate issuance, which are blocked on the phase-2 relay.
@@ -692,13 +695,14 @@ Settled since the last revision: **`minSdk` is 28** (developer decision, start o
 
 ---
 
-## Note for the next session: CLAUDE.md and PLAN.md were left untouched on purpose
+## CLAUDE.md and PLAN.md were left untouched on purpose
 
-In the session that wrote the `protocol/` chunk, the developer had hand-edited `CLAUDE.md` (and asked
-that `CLAUDE.md`, `PLAN.md` and similar docs not be touched), and was signing off the desktop app to
-continue in the Android Studio terminal. So this file (`PROGRESS.md`) carries updates that would
-normally also go into those docs. Consequences a fresh session should know, **codebase wins in every
-case**:
+In the session that wrote the `protocol/` chunk, the developer had hand-edited `CLAUDE.md` and asked
+that `CLAUDE.md`, `PLAN.md` and similar docs not be touched, so this file (`PROGRESS.md`) carries
+updates that would normally also go into those docs. **The `protocol/` chunk has since been built and
+host-verified** (commits `5223aab`, `1a43cbd`; see "Next" and the verification list), which supersedes
+the "build it next" framing that used to close this section. The recorded divergences remain true.
+Consequences a fresh session should know, **codebase wins in every case**:
 
 - **D10 (accept AGPLv3, open-source the client) is recorded here, not in `CLAUDE.md`'s decisions
   register.** The `LICENSE` (AGPL-3.0) at the repo root is the ground truth.
@@ -706,4 +710,3 @@ case**:
   say `0.76.1`; that is stale, the catalog is correct.
 - **`SignalProtocolEngine` is a plain `interface`, not the `expect interface` `PLAN.md` describes**,
   and there is intentionally no `iosMain` protocol stub. See the divergence note above.
-- The `protocol/` chunk itself was **not built** in that session; step 1 of "Next" is to build it.
