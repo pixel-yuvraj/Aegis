@@ -268,10 +268,111 @@ D2 removed the fast `jvm()` test path, so:
   decoy; the kill switch leaves the real DB cryptographically unrecoverable; both login slots are
   always attempted; no plaintext reaches disk.
 
+## Token and cost discipline
+
+**Billing is pay-per-token against Anthropic API credits.** Treat this section as a hard
+constraint, not a preference.
+
+The entire conversation is re-sent to the model on every turn, so a session's cost grows
+*quadratically* in its turn count. Prompt caching cuts the coefficient roughly tenfold but does
+not change that shape. The consequence worth internalising: **context size and session length
+dominate the bill, not the number of tasks completed.** Two ratios hold across every price card —
+output costs 5x input and 50x a cached read — and thinking tokens bill as output, which makes
+extended reasoning the single most expensive setting available.
+
+### Never put raw Gradle output in context
+
+Build through `tools/aegis-build.sh` (or `tools/aegis-build.ps1` from the Android Studio
+PowerShell terminal), never `./gradlew` directly. Full output goes to `build/last-build.log`,
+which is gitignored and `.claudeignore`d; only error lines reach the terminal, **in build order**
+so that "fix the first error" is meaningful.
+
+Run the script with no arguments to see the shorthands (`host`, `wire`, `meta`, `ios`, `apk`,
+`devcomp`, `device`). **The script is the source of truth for what they map to** — this file
+deliberately does not repeat the mapping, so the two cannot drift apart.
+
+To see more than the filter shows, use **Bash `grep` on the log**. The `Grep` and `Read` tools
+cannot see it, because `build/` is `.claudeignore`d — so a `Grep` against it returns nothing and
+that absence means nothing. Never `cat` the log, and never paste a stack trace into a message.
+Each run truncates it, so extract what you need before rebuilding.
+
+The wrapper refuses `build`, `check`, `allTests`, `iosArm64Test`, `iosSimulatorArm64Test` and the
+`linkTest*` tasks. All of them link iOS test binaries, which needs a macOS host (see Testing), so
+running them means paying for a long build to reach a guaranteed failure. `device` additionally
+requires `AEGIS_DEVICE=1`, since it needs a physical phone attached on request.
+
+On a synthetic 609-line test-failure log the wrapper emitted 11 lines — a 98% reduction that still
+preserved the failing test name, the assertion and the test count. That figure comes from a
+harness; **the wrapper has not yet been run against real Gradle output on this repo.**
+
+### Model routing
+
+Default to **Sonnet** and escalate deliberately. Do not default to Opus and hope to remember.
+
+**Provider note (2026-08-25):** the API provider currently in use (AgentRouter, a third-party
+relay, not Anthropic direct) exposes **only Opus** in Claude Code — Sonnet is not selectable. Until
+that changes, every row below runs on Opus regardless, so the savings come entirely from the
+non-model levers: `/clear` between tasks, small context, no raw Gradle logs, low thinking effort,
+and one task per session. Keep the table — it applies the moment a cheaper model (Sonnet/Haiku)
+becomes reachable. Also worth confirming with the provider that **prompt caching** is passed through;
+without it, every turn re-sends context at full price and the quadratic cost above has no 10x relief.
+
+| Work | Model |
+|---|---|
+| Key hierarchy, `Keystore(KEK(DBK))` nesting (D5, D9), Argon2id parameters | Opus |
+| Slot resolution, duress and decoy paths, timing-oracle reasoning | Opus |
+| Kill switch, Keystore alias lifecycle, Sever | Opus |
+| libsignal store implementations, sealed sender, prekey handling | Opus |
+| `EncryptedTextColumn` / `BlindIndex` **semantics** — per D3 this is iOS's *only* at-rest protection, and deterministic-index equality leakage is exactly the kind of subtlety worth Opus | Opus |
+| The `passwordAuthenticator` derivation (Still open, item 6) | Opus |
+| `TorProvider`, the Arti evaluation (D4), Shield-mode routing | Opus |
+| Razorpay/identity decoupling and the Play Integrity tension | Opus |
+| Threat model and audit-surface review (phase 6) | Opus |
+| Compose screens, theme, navigation | Sonnet |
+| SQLDelight `.sq` files and schema plumbing; adapter *wiring* once semantics are settled | Sonnet |
+| `:wire` DTOs and serialisation | Sonnet |
+| `:server` Ktor routing and Postgres plumbing — but not its key handling | Sonnet |
+| Gradle, AGP and version-catalog wrangling; compile-error loops | Sonnet |
+| Test scaffolding and fixtures | Sonnet |
+| Doc updates (PROGRESS.md, this file) | Sonnet |
+
+Anything not listed that touches a key, a password, an identity, or what the relay can observe:
+treat it as an Opus row and escalate rather than defaulting.
+
+Switch with `/model sonnet` and `/model opus`. Reserve high or extra reasoning effort for the
+Opus rows; use low effort for mechanical work and especially for build errors, where the answer
+is usually a version number rather than an insight.
+
+Delegate compile-error loops to the **`build-fixer`** subagent (in `.claude/agents/`; set to Opus
+for now since Sonnet is unavailable — its value is context isolation, not a cheaper model).
+It reads logs into its own context and returns a conclusion, so the flailing never enters this
+session at all.
+
+### Session hygiene
+
+- One phase item per session, then `/clear`. Phase 1's remaining scope — libsignal E2E messaging,
+  then registration with phone/ID verification and sender-certificate issuance — is at least two
+  separate sessions. Bundling them is what made phase 1 expensive the first time.
+- `/clear`, not `/compact`, when switching topic. Compaction still carries the old topic forward,
+  at a price.
+- The prompt cache expires after about five minutes. Do not leave a large-context session idle
+  mid-task; the next turn re-reads everything at full input price plus a cache write. If you are
+  stopping, stop at a commit.
+
+### Reading and searching
+
+- `Grep` for a symbol beats `Read` on a whole file. Read a file whole only when about to rewrite
+  most of it.
+- Delegate broad "where is X defined" searches to a subagent rather than reading candidates into
+  this context.
+- Respect `.claudeignore`. Never read `build/`, `.gradle/`, `**/generated/`, or `last-build.log`.
+
 ## Working with me on this
 
-- I'm running this through a Claude Max 5x subscription, so default to Sonnet rather than Opus
-  unless a task genuinely needs the extra capability.
+- **Billing is pay-per-token API credits, not a subscription.** See Token and cost discipline
+  above. *(This bullet previously read "Claude Max 5x subscription"; corrected 2026-08-25. If a
+  Max subscription is in fact still active, Claude Code should be signed in with it rather than
+  an API key — otherwise both are being paid for at once.)*
 - Keep this file lean over time and use `.claudeignore` for anything that doesn't need to be in
   context. Use `/clear` between unrelated work streams rather than letting context accumulate.
 - **At the end of every phase — or any self-contained chunk of work — update
