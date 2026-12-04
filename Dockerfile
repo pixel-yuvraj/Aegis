@@ -2,11 +2,8 @@
 FROM eclipse-temurin:21-jdk-alpine AS build
 WORKDIR /app
 
-# Copy gradle files and project configuration first for caching
-COPY gradlew gradlew.bat settings.gradle.kts build.gradle.kts gradle.properties ./
-COPY gradle gradle
-COPY wire wire
-COPY server server
+# Copy full repository source to satisfy Gradle subproject evaluation (:shared, :wire, :server, :androidApp)
+COPY . .
 
 # Grant execute permission to Gradle wrapper
 RUN chmod +x gradlew

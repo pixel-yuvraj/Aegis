@@ -1,0 +1,7 @@
+.git
+.gradle
+.idea
+.artifacts
+build
+*/build
+iosApp
