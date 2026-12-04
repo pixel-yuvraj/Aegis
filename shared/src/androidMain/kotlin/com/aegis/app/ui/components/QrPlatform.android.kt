@@ -71,11 +71,33 @@ actual fun QrScannerDialog(onScanResult: (String) -> Unit, onDismiss: () -> Unit
         title = { Text("Scan Contact QR Code") },
         text = {
             if (!hasCameraPermission) {
-                Text("Camera permission is required to scan QR codes.")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(16.dp).fillMaxWidth()
+                ) {
+                    Text(
+                        "Camera permission is required to scan QR codes.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }
+                    ) {
+                        Text("Grant Permission")
+                    }
+                }
             } else {
                 Box(modifier = Modifier.size(300.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
                     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+
+                    DisposableEffect(Unit) {
+                        onDispose {
+                            cameraExecutor.shutdown()
+                        }
+                    }
 
                     AndroidView(
                         factory = { ctx ->

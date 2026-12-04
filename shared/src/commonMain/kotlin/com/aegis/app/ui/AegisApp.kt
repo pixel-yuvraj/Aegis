@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.aegis.app.di.AppGraph
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import com.aegis.app.ui.navigation.Navigator
 import com.aegis.app.ui.navigation.Screen
 import com.aegis.app.ui.screens.AddContactScreen
@@ -33,6 +35,15 @@ import com.aegis.app.ui.screens.SettingsScreen
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AegisApp(graph: AppGraph? = null, modifier: Modifier = Modifier) {
+    androidx.compose.runtime.LaunchedEffect(graph) {
+        if (graph != null) {
+            while (isActive) {
+                runCatching { graph.relayClient.ping() }
+                delay(120_000L)
+            }
+        }
+    }
+
     val initialScreen = remember(graph) {
         when {
             graph?.session != null -> Screen.Conversations

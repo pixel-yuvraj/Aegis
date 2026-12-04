@@ -20,7 +20,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.aegis.app.di.AppGraph
@@ -80,8 +82,15 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
         modifier,
     ) {
         OutlinedTextField(
-            value = phone, onValueChange = { phone = it },
-            label = { Text("Phone number") }, singleLine = true,
+            value = phone,
+            onValueChange = { input ->
+                if (input.all { it.isDigit() }) {
+                    phone = input
+                }
+            },
+            label = { Text("Phone number") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
@@ -152,6 +161,7 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
         return
     }
 
+    var phone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -159,9 +169,21 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
 
     AuthScaffold(
         "Unlock",
-        "Enter your password to unlock your vault. A relay connection is attempted for messaging.",
+        "Enter your phone number and password to unlock your vault and sign in to the relay.",
         modifier,
     ) {
+        OutlinedTextField(
+            value = phone,
+            onValueChange = { input ->
+                if (input.all { it.isDigit() }) {
+                    phone = input
+                }
+            },
+            label = { Text("Phone number") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
         OutlinedTextField(
             value = password, onValueChange = { password = it },
             label = { Text("Password") }, singleLine = true,
@@ -174,17 +196,23 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = {
-                busy = true
-                error = null
-                scope.launch(Dispatchers.Default) {
-                    val result = graph.login(password.toCharArray())
-                    when (result) {
-                        is LoginResult.Opened -> {
-                            nav.resetTo(Screen.Conversations)
+                when {
+                    phone.isBlank() -> error = "Phone number is required."
+                    password.isEmpty() -> error = "Password is required."
+                    else -> {
+                        busy = true
+                        error = null
+                        scope.launch(Dispatchers.Default) {
+                            val result = graph.login(phone.trim(), password.toCharArray())
+                            when (result) {
+                                is LoginResult.Opened -> {
+                                    nav.resetTo(Screen.Conversations)
+                                }
+                                LoginResult.Rejected -> error = "Incorrect phone number or password."
+                            }
+                            busy = false
                         }
-                        LoginResult.Rejected -> error = "Incorrect password."
                     }
-                    busy = false
                 }
             },
             enabled = !busy,

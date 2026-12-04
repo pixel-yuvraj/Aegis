@@ -51,6 +51,14 @@ fun Application.devRelay() {
     install(CallLogging)
 
     routing {
+        get("/") {
+            call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
+        }
+
+        get("/health") {
+            call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
+        }
+
         post("/register") {
             val request = call.receive<RegistrationRequest>()
             val phoneNumber = request.phoneNumber.trim()

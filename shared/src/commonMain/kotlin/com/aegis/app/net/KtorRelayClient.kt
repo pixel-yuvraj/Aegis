@@ -16,6 +16,7 @@ import com.aegis.wire.WireError
 import com.aegis.wire.WireJson
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
@@ -37,8 +38,18 @@ class KtorRelayClient(
     private val baseUrl: String,
     private val client: HttpClient = HttpClient {
         install(ContentNegotiation) { json(WireJson) }
+        install(HttpTimeout) {
+            requestTimeoutMillis = 60_000L
+            connectTimeoutMillis = 30_000L
+            socketTimeoutMillis = 60_000L
+        }
     },
 ) : RelayClient {
+
+    override suspend fun ping(): Boolean = runCatching {
+        val response = client.get("$baseUrl/health")
+        response.status.value in 200..299
+    }.getOrDefault(false)
 
     override suspend fun register(request: RegistrationRequest): RegistrationResponse =
         request("POST", "/register", body = request)

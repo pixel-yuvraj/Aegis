@@ -133,12 +133,27 @@ class AppGraph(private val bindings: PlatformBindings) {
      *
      * Callers must run this off the main thread (Argon2id + the relay round-trip).
      */
+    private fun rollbackProvisioning() {
+        signOut()
+        runCatching { bindings.slotVaultStorage().delete() }
+        runCatching { keyVault.destroyKey(SlotId.REAL.keystoreAlias) }
+        runCatching { keyVault.destroyKey(SlotId.DECOY.keystoreAlias) }
+    }
+
+    /**
+     * Registers a new account end-to-end and opens its session.
+     *
+     * Callers must run this off the main thread (Argon2id + the relay round-trip).
+     */
     suspend fun register(
         realPassword: CharArray,
         duressPassword: CharArray,
         phoneNumber: String,
         oneTimePreKeyCount: Int = 20,
     ): RegistrationResult {
+        // Ping relay first to ensure network connection is warm and reachable
+        runCatching { relayClient.ping() }
+
         val provisioned = try {
             slotVault.provision(realPassword, duressPassword)
         } catch (e: IllegalStateException) {
@@ -160,6 +175,7 @@ class AppGraph(private val bindings: PlatformBindings) {
         val session = try {
             signIn(UnlockOutcome.Opened(SlotId.REAL, provisioned.real))
         } catch (t: Throwable) {
+            rollbackProvisioning()
             return RegistrationResult.Failed
         }
 
@@ -167,7 +183,7 @@ class AppGraph(private val bindings: PlatformBindings) {
             session.engine.createIdentity()
             session.engine.generatePreKeys(oneTimePreKeyCount)
         } catch (t: Throwable) {
-            signOut()
+            rollbackProvisioning()
             return RegistrationResult.Failed
         }
 
@@ -180,14 +196,14 @@ class AppGraph(private val bindings: PlatformBindings) {
                 ),
             )
         } catch (t: Throwable) {
-            signOut()
+            rollbackProvisioning()
             return RegistrationResult.Failed
         }
 
         try {
             relayClient.publishPreKeys(registration.sessionToken, bundle)
         } catch (t: Throwable) {
-            signOut()
+            rollbackProvisioning()
             return RegistrationResult.Failed
         }
 
@@ -204,15 +220,8 @@ class AppGraph(private val bindings: PlatformBindings) {
     /**
      * Logs in: unlocks the local vault and opens the session, then (best-effort) obtains a relay
      * session token.
-     *
-     * The local unlock is the security gate and the relay call is not allowed to fail the login — a
-     * relay outage must not lock the user out of the account on their own device. [LoginResult]
-     * therefore carries the token as `null` when the relay is unreachable, and messaging is
-     * unavailable until it is.
-     *
-     * Callers must run this off the main thread (Argon2id, twice — both slots — plus a network call).
      */
-    suspend fun login(password: CharArray): LoginResult {
+    suspend fun login(phoneNumber: String, password: CharArray): LoginResult {
         val unlock = slotResolver.unlock(password)
         if (unlock !is UnlockOutcome.Opened) return LoginResult.Rejected
 
@@ -223,7 +232,16 @@ class AppGraph(private val bindings: PlatformBindings) {
 
         val session = signIn(unlock)
         val storedAccount = session.store.database.accountQueries.select().executeAsOneOrNull()
-        val phone = storedAccount?.phoneNumber?.trim()?.takeIf { it.isNotEmpty() } ?: ""
+        val phone = phoneNumber.trim().ifEmpty {
+            storedAccount?.phoneNumber?.trim()?.takeIf { it.isNotEmpty() } ?: ""
+        }
+
+        if (storedAccount != null && storedAccount.phoneNumber.trim().isNotEmpty()) {
+            if (phone.isNotEmpty() && storedAccount.phoneNumber.trim() != phone) {
+                signOut()
+                return LoginResult.Rejected
+            }
+        }
 
         val token = try {
             relayClient.login(LoginRequest(phone, PasswordAuthenticator.derive(phone, password)))
@@ -234,6 +252,9 @@ class AppGraph(private val bindings: PlatformBindings) {
         session.relayToken = token
         return LoginResult.Opened(session, token)
     }
+
+    /** Overload for backward compatibility. */
+    suspend fun login(password: CharArray): LoginResult = login("", password)
 
     /**
      * User-initiated emergency wipe: destroys both real and decoy Keystore keys and signs out.

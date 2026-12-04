@@ -28,6 +28,7 @@ import com.aegis.wire.SenderCertificateResponse
  * contract's vocabulary, not transport details.
  */
 interface RelayClient {
+    suspend fun ping(): Boolean = true
     suspend fun register(request: RegistrationRequest): RegistrationResponse
     suspend fun login(request: LoginRequest): LoginResponse
     suspend fun recover(request: RecoveryRequest): LoginResponse
