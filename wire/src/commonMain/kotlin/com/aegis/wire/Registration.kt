@@ -20,16 +20,9 @@ import kotlinx.serialization.UseSerializers
  *    CLAUDE.md. Rather than invent a state machine, this request grants a session immediately on
  *    success. When the decision lands it adds a field here and a pending state to the response.
  *
- * @property username the chosen login name. [ErrorCode.CONFLICT] if taken. Note that this makes
- *   registration a username-existence oracle by construction — unavoidable, since the user has to be
- *   told to pick another. It is the reason *login* does not distinguish an unknown account from a bad
- *   password: the oracle is confined to the one endpoint that cannot avoid it, and that endpoint is
- *   worth rate-limiting hard.
  * @property passwordAuthenticator the derived authenticator, never the password. The invariant is
  *   documented on [LoginRequest.passwordAuthenticator] and applies identically here.
- * @property phoneNumber E.164, with the leading `+`. Collected for legal compliance only; per
- *   CLAUDE.md it is disclosed to no one absent valid legal process, and is never used for discovery,
- *   analytics, or linking to messaging activity.
+ * @property phoneNumber E.164, with the leading `+`. Collected for legal compliance and account identification.
  * @property identityPublicKey the account's long-term Signal identity public key, as libsignal
  *   serialises it. Opaque bytes to this module by design — :wire holds no crypto, so it neither
  *   validates the encoding nor knows the curve. The relay parses it with libsignal and answers
@@ -39,7 +32,6 @@ import kotlinx.serialization.UseSerializers
  */
 @Serializable
 public data class RegistrationRequest(
-    val username: String,
     val passwordAuthenticator: ByteArray,
     val phoneNumber: String,
     val identityPublicKey: ByteArray,

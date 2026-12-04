@@ -61,6 +61,6 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
         com.aegis.app.net.AndroidTorProvider(appContext)
 
     companion object {
-        const val DEFAULT_RELAY_URL = "https://aegis-relay.koyeb.app"
+        const val DEFAULT_RELAY_URL = "https://aegis-relay-xiu7.onrender.com"
     }
 }

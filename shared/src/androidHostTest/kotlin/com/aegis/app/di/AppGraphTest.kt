@@ -92,8 +92,8 @@ class AppGraphTest {
         assertSame(FakeSignalProtocolEngine, session.engine)
 
         // The store is usable, which is the whole point of the graph existing.
-        session.store.database.accountQueries.upsert("aegis:5f3a91c2", "kestrel", 1)
-        assertEquals("kestrel", session.store.database.accountQueries.select().executeAsOne().username)
+        session.store.database.accountQueries.upsert("aegis:5f3a91c2", "+15550001", 1)
+        assertEquals("+15550001", session.store.database.accountQueries.select().executeAsOne().phoneNumber)
     }
 
     @Test

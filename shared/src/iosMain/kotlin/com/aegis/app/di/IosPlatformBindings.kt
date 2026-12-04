@@ -30,7 +30,7 @@ import com.aegis.wire.SignedPreKeyPayload
  */
 class IosPlatformBindings(
     private val storageDir: String,
-    private val relayUrl: String = "https://aegis-relay.koyeb.app",
+    private val relayUrl: String = "https://aegis-relay-xiu7.onrender.com",
 ) : PlatformBindings {
 
     override fun keyVault(): KeyVault = platformKeyVault()

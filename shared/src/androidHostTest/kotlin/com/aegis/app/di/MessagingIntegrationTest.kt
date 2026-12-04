@@ -51,14 +51,14 @@ class MessagingIntegrationTest {
         runBlocking {
             val aliceBindings = TestBindings(mockRelay)
             val aliceGraph = AppGraph(aliceBindings)
-            val aliceReg = aliceGraph.register("alice", PASS, DURESS, "+10000000001")
+            val aliceReg = aliceGraph.register(PASS, DURESS, "+10000000001")
             assertIs<RegistrationResult.Registered>(aliceReg)
             val aliceSession = assertNotNull(aliceGraph.session)
             val aliceAccountId = aliceReg.accountId.value
 
             val bobBindings = TestBindings(mockRelay)
             val bobGraph = AppGraph(bobBindings)
-            val bobReg = bobGraph.register("bob", PASS, DURESS, "+10000000002")
+            val bobReg = bobGraph.register(PASS, DURESS, "+10000000002")
             assertIs<RegistrationResult.Registered>(bobReg)
             val bobSession = assertNotNull(bobGraph.session)
             val bobAccountId = bobReg.accountId.value
@@ -150,13 +150,13 @@ private class MockMessagingRelay : RelayClient {
     var counter = 0
 
     override suspend fun register(request: RegistrationRequest): RegistrationResponse {
-        val id = "aegis:${request.username}"
+        val id = "aegis:${request.phoneNumber}"
         val token = "token-$id"
         return RegistrationResponse(AccountId(id), "rec-code", token, System.currentTimeMillis() + 60000, false)
     }
 
     override suspend fun login(request: LoginRequest): LoginResponse =
-        LoginResponse(AccountId("aegis:${request.username}"), "token-${request.username}", System.currentTimeMillis() + 60000)
+        LoginResponse(AccountId("aegis:${request.phoneNumber}"), "token-${request.phoneNumber}", System.currentTimeMillis() + 60000)
 
     override suspend fun recover(request: RecoveryRequest): LoginResponse = error("unused")
     override suspend fun senderCertificate(token: String): SenderCertificateResponse = error("unused")

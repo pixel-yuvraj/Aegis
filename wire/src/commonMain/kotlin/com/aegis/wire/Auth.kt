@@ -6,11 +6,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 
 /**
- * Sign in with a username and a password.
+ * Sign in with a phone number and a password.
  *
- * @property username the login name. Not a discovery key — the relay has no username *search*
- *   endpoint (contact discovery is [AccountId]/QR only), so this is usable for authentication and
- *   nothing else. Case handling is the server's business, not the wire format's.
+ * @property phoneNumber the login phone number (E.164 format).
  * @property passwordAuthenticator see the invariant below. **Not the password.**
  *
  * ## The password-authenticator invariant
@@ -36,7 +34,7 @@ import kotlinx.serialization.UseSerializers
  */
 @Serializable
 public data class LoginRequest(
-    val username: String,
+    val phoneNumber: String,
     val passwordAuthenticator: ByteArray,
 )
 
@@ -44,7 +42,7 @@ public data class LoginRequest(
  * A granted session.
  *
  * @property accountId the caller's own opaque id — echoed back because a client recovering onto a new
- *   device knows its username and password but not necessarily this.
+ *   device knows its phone number and password but not necessarily this.
  * @property sessionToken bearer credential for subsequent authenticated calls, carried in an
  *   `Authorization: Bearer` header rather than in request bodies. Opaque to the client: it is the
  *   relay's to mint, rotate and revoke, and nothing on the device should parse it.
@@ -76,6 +74,6 @@ public data class LoginResponse(
  */
 @Serializable
 public data class RecoveryRequest(
-    val username: String,
+    val phoneNumber: String,
     val recoveryCode: String,
 )

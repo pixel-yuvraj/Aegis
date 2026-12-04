@@ -134,7 +134,6 @@ class AppGraph(private val bindings: PlatformBindings) {
      * Callers must run this off the main thread (Argon2id + the relay round-trip).
      */
     suspend fun register(
-        username: String,
         realPassword: CharArray,
         duressPassword: CharArray,
         phoneNumber: String,
@@ -151,7 +150,7 @@ class AppGraph(private val bindings: PlatformBindings) {
 
         // Seed the decoy database so it presents realistic activity when opened under duress
         runCatching {
-            val decoyStore = AegisStore.open(provisioned.decoy, bindings.driverFactory())
+            val decoyStore = AegisStore.open(provisioned.decoy, bindings.driverFactory("aegis.decoy.db"))
             decoyStore.use { store ->
                 com.aegis.app.duress.DecoySeeder.seed(store)
             }
@@ -175,9 +174,8 @@ class AppGraph(private val bindings: PlatformBindings) {
         val registration = try {
             relayClient.register(
                 RegistrationRequest(
-                    username = username.trim(),
-                    passwordAuthenticator = PasswordAuthenticator.derive(username, realPassword),
-                    phoneNumber = phoneNumber,
+                    passwordAuthenticator = PasswordAuthenticator.derive(phoneNumber, realPassword),
+                    phoneNumber = phoneNumber.trim(),
                     identityPublicKey = bundle.identityKey,
                 ),
             )
@@ -194,13 +192,11 @@ class AppGraph(private val bindings: PlatformBindings) {
         }
 
         session.relayToken = registration.sessionToken
-        runCatching {
-            session.store.database.accountQueries.upsert(
-                accountId = registration.accountId.value,
-                username = username.trim(),
-                registeredAt = com.aegis.app.core.systemClock().nowMillis(),
-            )
-        }
+        session.store.database.accountQueries.upsert(
+            accountId = registration.accountId.value,
+            phoneNumber = phoneNumber.trim(),
+            registeredAt = com.aegis.app.core.systemClock().nowMillis(),
+        )
 
         return RegistrationResult.Registered(registration.accountId, registration.recoveryCode)
     }
@@ -216,7 +212,7 @@ class AppGraph(private val bindings: PlatformBindings) {
      *
      * Callers must run this off the main thread (Argon2id, twice — both slots — plus a network call).
      */
-    suspend fun login(username: String? = null, password: CharArray): LoginResult {
+    suspend fun login(password: CharArray): LoginResult {
         val unlock = slotResolver.unlock(password)
         if (unlock !is UnlockOutcome.Opened) return LoginResult.Rejected
 
@@ -227,12 +223,10 @@ class AppGraph(private val bindings: PlatformBindings) {
 
         val session = signIn(unlock)
         val storedAccount = session.store.database.accountQueries.select().executeAsOneOrNull()
-        val effectiveUsername = username?.trim()?.takeIf { it.isNotEmpty() }
-            ?: storedAccount?.username?.trim()?.takeIf { it.isNotEmpty() }
-            ?: "user"
+        val phone = storedAccount?.phoneNumber?.trim()?.takeIf { it.isNotEmpty() } ?: ""
 
         val token = try {
-            relayClient.login(LoginRequest(effectiveUsername, PasswordAuthenticator.derive(effectiveUsername, password)))
+            relayClient.login(LoginRequest(phone, PasswordAuthenticator.derive(phone, password)))
                 .sessionToken
         } catch (t: Throwable) {
             null
@@ -240,8 +234,6 @@ class AppGraph(private val bindings: PlatformBindings) {
         session.relayToken = token
         return LoginResult.Opened(session, token)
     }
-
-    suspend fun login(password: CharArray): LoginResult = login(username = null, password = password)
 
     /**
      * User-initiated emergency wipe: destroys both real and decoy Keystore keys and signs out.

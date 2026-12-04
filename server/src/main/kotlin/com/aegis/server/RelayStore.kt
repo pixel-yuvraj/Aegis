@@ -18,9 +18,8 @@ class RelayStore {
 
     data class Account(
         val accountId: AccountId,
-        val username: String,
-        val passwordAuthenticator: ByteArray,
         val phoneNumber: String,
+        val passwordAuthenticator: ByteArray,
         val identityPublicKey: ByteArray,
         val recoveryCodeHash: String,
         val createdAtEpochMillis: Long = System.currentTimeMillis(),
@@ -31,20 +30,19 @@ class RelayStore {
 
     data class Registered(val account: Account, val recoveryCode: String)
 
-    private val byUsername = ConcurrentHashMap<String, Account>()
+    private val byPhoneNumber = ConcurrentHashMap<String, Account>()
     private val byAccountId = ConcurrentHashMap<String, Account>()
     private val byToken = ConcurrentHashMap<String, Account>()
 
     fun size(): Int = byAccountId.size
 
-    fun findByUsername(username: String): Account? = byUsername[username]
+    fun findByPhoneNumber(phoneNumber: String): Account? = byPhoneNumber[phoneNumber]
 
     fun findByAccountId(accountId: AccountId): Account? = byAccountId[accountId.value]
 
     fun accountForToken(token: String?): Account? = token?.let { byToken[it] }
 
     fun register(
-        username: String,
         passwordAuthenticator: ByteArray,
         phoneNumber: String,
         identityPublicKey: ByteArray,
@@ -52,13 +50,12 @@ class RelayStore {
         val recoveryCode = randomHex(9)
         val account = Account(
             accountId = AccountId("aegis:" + randomHex(16)),
-            username = username,
-            passwordAuthenticator = passwordAuthenticator,
             phoneNumber = phoneNumber,
+            passwordAuthenticator = passwordAuthenticator,
             identityPublicKey = identityPublicKey,
             recoveryCodeHash = sha256Hex(recoveryCode),
         )
-        byUsername[username] = account
+        byPhoneNumber[phoneNumber] = account
         byAccountId[account.accountId.value] = account
         return Registered(account, recoveryCode)
     }
@@ -118,7 +115,7 @@ class RelayStore {
      * and queued envelopes from the server relay.
      */
     fun deleteAccount(account: Account) {
-        byUsername.remove(account.username)
+        byPhoneNumber.remove(account.phoneNumber)
         byAccountId.remove(account.accountId.value)
         account.sessionTokens.forEach { byToken.remove(it) }
         account.sessionTokens.clear()

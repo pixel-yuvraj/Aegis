@@ -53,8 +53,8 @@ fun Application.devRelay() {
     routing {
         post("/register") {
             val request = call.receive<RegistrationRequest>()
-            val username = request.username.trim()
-            if (username.isEmpty() || store.findByUsername(username) != null) {
+            val phoneNumber = request.phoneNumber.trim()
+            if (phoneNumber.isEmpty() || store.findByPhoneNumber(phoneNumber) != null) {
                 call.respondWire(HttpStatusCode.Conflict, ErrorCode.CONFLICT)
                 return@post
             }
@@ -63,9 +63,8 @@ fun Application.devRelay() {
                 return@post
             }
             val registered = store.register(
-                username,
                 request.passwordAuthenticator,
-                request.phoneNumber,
+                phoneNumber,
                 request.identityPublicKey,
             )
             val token = store.issueToken(registered.account)
@@ -82,7 +81,7 @@ fun Application.devRelay() {
 
         post("/login") {
             val request = call.receive<LoginRequest>()
-            val account = store.findByUsername(request.username.trim())
+            val account = store.findByPhoneNumber(request.phoneNumber.trim())
             if (account == null || !account.passwordAuthenticator.contentEquals(request.passwordAuthenticator)) {
                 call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
                 return@post
@@ -93,7 +92,7 @@ fun Application.devRelay() {
 
         post("/recovery") {
             val request = call.receive<RecoveryRequest>()
-            val account = store.findByUsername(request.username.trim())
+            val account = store.findByPhoneNumber(request.phoneNumber.trim())
             if (account == null || !store.verifyRecoveryCode(account, request.recoveryCode)) {
                 call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
                 return@post

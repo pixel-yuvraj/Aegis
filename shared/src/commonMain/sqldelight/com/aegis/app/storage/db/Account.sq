@@ -15,7 +15,7 @@
 CREATE TABLE account (
     id           INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
     accountId    BLOB AS kotlin.String NOT NULL,
-    username     BLOB AS kotlin.String NOT NULL,
+    phoneNumber  BLOB AS kotlin.String NOT NULL,
     registeredAt INTEGER NOT NULL
 );
 
@@ -23,7 +23,7 @@ select:
 SELECT * FROM account WHERE id = 1;
 
 upsert:
-INSERT OR REPLACE INTO account(id, accountId, username, registeredAt)
+INSERT OR REPLACE INTO account(id, accountId, phoneNumber, registeredAt)
 VALUES (1, ?, ?, ?);
 
 -- Best-effort cleanup for the kill switch. The guarantee is Keystore alias destruction; see

@@ -40,16 +40,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * [AppGraph.register] and [AppGraph.login] against recording fakes — the orchestration, not the
- * platform halves. The relay and the engine are substitutes (like every other host test), so what is
- * covered is the *flow*: provision the vault, open the session, send the right request to the relay,
- * publish the prekeys, and return the recovery code without retaining it.
- *
- * Test methods are block-bodied (not `= runBlocking { ... }`) because JUnit4 rejects a `@Test`
- * method whose JVM return type is not `void` — an expression body that ends in `assertIs` infers a
- * value return type.
- */
 class RegistrationFlowTest {
 
     private val bindings = FlowBindings()
@@ -58,21 +48,18 @@ class RegistrationFlowTest {
     @Test
     fun `register provisions the vault, opens a session, and publishes prekeys`() {
         runBlocking {
-            val result = graph.register("alice", REAL_PASSWORD, DURESS_PASSWORD, "+919000000000")
+            val result = graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000000")
 
             assertIs<RegistrationResult.Registered>(result)
             assertEquals("aegis:test", result.accountId.value)
             assertEquals("recovery-code", result.recoveryCode)
 
-            // A session is open over the real slot, and the engine is the one bindings provided.
             val session = assertNotNull(graph.session)
             assertEquals(SlotId.REAL, session.slot)
             assertEquals(WorkingEngine, session.engine)
 
-            // The relay saw exactly one register carrying the minted identity key, and one publish.
             assertEquals(1, bindings.relay.registered.size)
             val request = bindings.relay.registered.single()
-            assertEquals("alice", request.username)
             assertEquals("+919000000000", request.phoneNumber)
             assertTrue(request.identityPublicKey.isNotEmpty())
             assertTrue(request.passwordAuthenticator.isNotEmpty())
@@ -84,10 +71,9 @@ class RegistrationFlowTest {
     @Test
     fun `register refuses a second local account`() {
         runBlocking {
-            assertIs<RegistrationResult.Registered>(graph.register("alice", REAL_PASSWORD, DURESS_PASSWORD, "+919000000000"))
-            val second = graph.register("bob", REAL_PASSWORD, DURESS_PASSWORD, "+919000000000")
+            assertIs<RegistrationResult.Registered>(graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000000"))
+            val second = graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000001")
             assertIs<RegistrationResult.AlreadyProvisioned>(second)
-            // Nothing on the wire for the refused attempt.
             assertEquals(1, bindings.relay.registered.size)
         }
     }
@@ -95,7 +81,7 @@ class RegistrationFlowTest {
     @Test
     fun `register rejects equal real and duress passwords`() {
         runBlocking {
-            val result = graph.register("alice", REAL_PASSWORD, REAL_PASSWORD, "+919000000000")
+            val result = graph.register(REAL_PASSWORD, REAL_PASSWORD, "+919000000000")
             assertIs<RegistrationResult.InvalidInput>(result)
             assertNull(graph.session)
         }
@@ -105,7 +91,7 @@ class RegistrationFlowTest {
     fun `register failure leaves nothing open`() {
         runBlocking {
             bindings.relay.failRegister = true
-            val result = graph.register("alice", REAL_PASSWORD, DURESS_PASSWORD, "+919000000000")
+            val result = graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000000")
             assertIs<RegistrationResult.Failed>(result)
             assertNull(graph.session)
         }
@@ -114,28 +100,27 @@ class RegistrationFlowTest {
     @Test
     fun `login opens the local session and fetches a relay token`() {
         runBlocking {
-            assertIs<RegistrationResult.Registered>(graph.register("alice", REAL_PASSWORD, DURESS_PASSWORD, "+919000000000"))
+            assertIs<RegistrationResult.Registered>(graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000000"))
             graph.signOut()
 
-            val result = graph.login("alice", REAL_PASSWORD)
+            val result = graph.login(REAL_PASSWORD)
             val opened = assertIs<LoginResult.Opened>(result)
             assertNotNull(graph.session)
             assertEquals("token-1", opened.relayToken)
             assertEquals(1, bindings.relay.logins.size)
-            assertEquals("alice", bindings.relay.logins.single().username)
+            assertEquals("+919000000000", bindings.relay.logins.single().phoneNumber)
         }
     }
 
     @Test
     fun `login with the wrong password is rejected and touches the relay`() {
         runBlocking {
-            assertIs<RegistrationResult.Registered>(graph.register("alice", REAL_PASSWORD, DURESS_PASSWORD, "+919000000000"))
+            assertIs<RegistrationResult.Registered>(graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000000"))
             graph.signOut()
 
-            val result = graph.login("alice", "wrong password".toCharArray())
+            val result = graph.login("wrong password".toCharArray())
             assertIs<LoginResult.Rejected>(result)
             assertNull(graph.session)
-            // The relay must not see a login the device already rejected.
             assertEquals(0, bindings.relay.logins.size)
         }
     }
@@ -143,13 +128,13 @@ class RegistrationFlowTest {
     @Test
     fun `login still opens when the relay is unreachable`() {
         runBlocking {
-            assertIs<RegistrationResult.Registered>(graph.register("alice", REAL_PASSWORD, DURESS_PASSWORD, "+919000000000"))
+            assertIs<RegistrationResult.Registered>(graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000000"))
             graph.signOut()
             bindings.relay.failLogin = true
 
-            val result = graph.login("alice", REAL_PASSWORD)
+            val result = graph.login(REAL_PASSWORD)
             val opened = assertIs<LoginResult.Opened>(result)
-            assertNull(opened.relayToken) // null, not an exception — the local account must stay usable.
+            assertNull(opened.relayToken)
             assertNotNull(graph.session)
         }
     }
@@ -160,15 +145,15 @@ class RegistrationFlowTest {
     }
 }
 
-/** [PlatformBindings] over recording host doubles; the relay and engine do real-shaped work. */
 private class FlowBindings : PlatformBindings {
     val relay = RecordingRelayClient()
+    private val factory = HostDriverFactory()
 
     override fun keyVault(): KeyVault = FakeKeyVault()
     override fun argon2id(): Argon2id = FakeArgon2id()
     override fun aead(): Aead = JceAesGcm()
     override fun slotVaultStorage(): SlotVaultStorage = InMemorySlotVaultStorage()
-    override fun driverFactory(name: String): DriverFactory = HostDriverFactory(name)
+    override fun driverFactory(name: String): DriverFactory = factory
     override fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine = WorkingEngine
     override fun relayClient(): RelayClient = relay
     override fun torProvider(): com.aegis.app.net.TorProvider = FlowTorProvider
@@ -181,7 +166,6 @@ private object FlowTorProvider : com.aegis.app.net.TorProvider {
     override fun socksProxyPort(): Int = 9050
 }
 
-/** Records what the relay was asked, and answers with fixed values; flags force failures. */
 private class RecordingRelayClient : RelayClient {
     val registered = mutableListOf<RegistrationRequest>()
     val logins = mutableListOf<LoginRequest>()
@@ -217,7 +201,6 @@ private class RecordingRelayClient : RelayClient {
     override suspend fun deleteAccount(token: String) = error("unused")
 }
 
-/** A [SignalProtocolEngine] that mints real-shaped keys, so registration can publish them. */
 private object WorkingEngine : SignalProtocolEngine {
     override fun isRegistered(): Boolean = true
     override fun createIdentity(): ByteArray = ByteArray(32) { 1 }

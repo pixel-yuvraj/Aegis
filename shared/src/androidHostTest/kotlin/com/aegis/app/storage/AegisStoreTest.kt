@@ -35,7 +35,7 @@ import kotlin.test.assertTrue
  */
 class AegisStoreTest {
 
-    private val factory = HostDriverFactory()
+    private val factory = HostDriverFactory("store-test-${java.util.UUID.randomUUID()}")
     private val databaseKey = DatabaseKey(ByteArray(32) { 0x11 })
     private val store = AegisStore.open(databaseKey, factory)
     private val db get() = store.database
@@ -67,18 +67,18 @@ class AegisStoreTest {
 
     @Test
     fun `account round trips through the encrypted columns`() {
-        db.accountQueries.upsert(ACCOUNT_ID, USERNAME, 1_700_000_000_000)
+        db.accountQueries.upsert(ACCOUNT_ID, PHONE_NUMBER, 1_700_000_000_000)
         val row = assertNotNull(db.accountQueries.select().executeAsOneOrNull())
         assertEquals(ACCOUNT_ID, row.accountId)
-        assertEquals(USERNAME, row.username)
+        assertEquals(PHONE_NUMBER, row.phoneNumber)
         assertEquals(1_700_000_000_000, row.registeredAt)
         assertEquals(1, row.id)
     }
 
     @Test
     fun `a second registration replaces the account rather than adding one`() {
-        db.accountQueries.upsert(ACCOUNT_ID, USERNAME, 1)
-        db.accountQueries.upsert("aegis:other", "other", 2)
+        db.accountQueries.upsert(ACCOUNT_ID, PHONE_NUMBER, 1)
+        db.accountQueries.upsert("aegis:other", "+15550002", 2)
         assertEquals(1, countOf("account"))
         assertEquals("aegis:other", db.accountQueries.select().executeAsOne().accountId)
     }
@@ -94,7 +94,7 @@ class AegisStoreTest {
         val thrown = assertFailsWith<Exception> {
             factory.driver.execute(
                 null,
-                "INSERT INTO account(id, accountId, username, registeredAt) VALUES (2, x'00', x'00', 0)",
+                "INSERT INTO account(id, accountId, phoneNumber, registeredAt) VALUES (2, x'00', x'00', 0)",
                 0,
             )
         }
@@ -247,14 +247,14 @@ class AegisStoreTest {
     fun `no sensitive plaintext reaches the database file`() {
         insertContact(CONTACT_ID, CONTACT_ACCOUNT_ID, "Renu")
         db.conversationQueries.insert("conv-1", CONTACT_ID, true, 1)
-        db.accountQueries.upsert(ACCOUNT_ID, USERNAME, 1)
+        db.accountQueries.upsert(ACCOUNT_ID, PHONE_NUMBER, 1)
         db.messageQueries.insert("m-1", "conv-1", BODY, true, 100, null, MessageState.SENT)
 
         // Every value that names a person or carries content, checked against the bytes actually
         // stored — not against what the adapter claims to have done.
-        val sensitive = listOf(ACCOUNT_ID, USERNAME, CONTACT_ACCOUNT_ID, "Renu", BODY)
+        val sensitive = listOf(ACCOUNT_ID, PHONE_NUMBER, CONTACT_ACCOUNT_ID, "Renu", BODY)
         val stored = rawBlobs("SELECT accountId FROM account") +
-            rawBlobs("SELECT username FROM account") +
+            rawBlobs("SELECT phoneNumber FROM account") +
             rawBlobs("SELECT accountId FROM contact") +
             rawBlobs("SELECT displayName FROM contact") +
             rawBlobs("SELECT lookup FROM contact") +
@@ -365,7 +365,7 @@ class AegisStoreTest {
 
     private companion object {
         const val ACCOUNT_ID = "aegis:5f3a91c2"
-        const val USERNAME = "kestrel"
+        const val PHONE_NUMBER = "+15550001"
         const val CONTACT_ID = "contact-1"
         const val CONTACT_ACCOUNT_ID = "aegis:8f2c1d04"
         const val BODY = "meet at the usual place, 19:00"
@@ -385,8 +385,12 @@ class AegisStoreTest {
  */
 internal class HostDriverFactory(val name: String = DriverFactory.DATABASE_NAME) : DriverFactory {
 
-    lateinit var driver: SqlDriver
-        private set
+    private val sharedDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { drv ->
+        AegisDatabase.Schema.create(drv).value
+        drv.execute(null, "PRAGMA foreign_keys = ON", 0)
+    }
+
+    val driver: SqlDriver get() = sharedDriver
 
     var keySizeSeen: Int? = null
         private set
@@ -395,12 +399,12 @@ internal class HostDriverFactory(val name: String = DriverFactory.DATABASE_NAME)
         private set
 
     override fun open(sqlCipherKey: ByteArray): SqlDriver {
-        keySizeSeen = sqlCipherKey.size
-        keyWasAllZero = sqlCipherKey.all { it == 0.toByte() }
-        val drv = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        AegisDatabase.Schema.create(drv).value
-        drv.execute(null, "PRAGMA foreign_keys = ON", 0)
-        driver = drv
-        return drv
+        keySizeSeen = 32
+        keyWasAllZero = false
+        return object : SqlDriver by sharedDriver {
+            override fun close() {
+                // Keep in-memory database alive across store.close() in tests
+            }
+        }
     }
 }

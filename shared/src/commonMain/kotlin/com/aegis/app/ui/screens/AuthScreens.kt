@@ -32,11 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Registration and login — the first real consumers of [AppGraph].
- *
- * [graph] is nullable only so the Compose preview can render a static stand-in; a running app
- * always passes the real graph from `AegisApplication`. Both flows run off the main thread
- * (Argon2id, twice for login; the relay round-trip), then update Compose state back on it.
+ * Registration and login — consumers of [AppGraph].
  */
 @Composable
 fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier) {
@@ -45,7 +41,6 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
         return
     }
 
-    var username by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var duress by remember { mutableStateOf("") }
@@ -81,15 +76,9 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
 
     AuthScaffold(
         "Create account",
-        "Username and password, then a phone number for legal compliance. The duress password " +
-            "opens a decoy account in phase 5 — it must differ from the real one.",
+        "Enter your phone number and password. The duress password opens a decoy account.",
         modifier,
     ) {
-        OutlinedTextField(
-            value = username, onValueChange = { username = it },
-            label = { Text("Username") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
         OutlinedTextField(
             value = phone, onValueChange = { phone = it },
             label = { Text("Phone number") }, singleLine = true,
@@ -109,7 +98,7 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
         )
         OutlinedTextField(
             value = duress, onValueChange = { duress = it },
-            label = { Text("Duress password (opens decoy, phase 5)") }, singleLine = true,
+            label = { Text("Duress password (opens decoy)") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -123,13 +112,12 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
                     password.isEmpty() -> error = "A password is required."
                     password != confirm -> error = "The passwords do not match."
                     duress == password -> error = "The duress password must differ from the real one."
-                    username.isBlank() || phone.isBlank() -> error = "Username and phone number are required."
+                    phone.isBlank() -> error = "Phone number is required."
                     else -> {
                         busy = true
                         error = null
                         scope.launch(Dispatchers.Default) {
                             val result = graph.register(
-                                username = username,
                                 realPassword = password.toCharArray(),
                                 duressPassword = duress.toCharArray(),
                                 phoneNumber = phone.trim(),
@@ -155,9 +143,7 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
 }
 
 /**
- * Login: one field, two outcomes, no visible difference — the password unwraps the real slot or
- * (phase 5) the decoy slot, and the UI renders the identical message for a wrong password and a
- * wrong duress password, because distinguishing them would be a timing oracle.
+ * Login: password unlocks the local vault (real or decoy).
  */
 @Composable
 fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier) {
@@ -166,7 +152,6 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
         return
     }
 
-    var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -174,15 +159,9 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
 
     AuthScaffold(
         "Unlock",
-        "Your username and password. The local database is unlocked on this device; a relay " +
-            "connection is attempted for messaging but an outage never locks you out.",
+        "Enter your password to unlock your vault. A relay connection is attempted for messaging.",
         modifier,
     ) {
-        OutlinedTextField(
-            value = username, onValueChange = { username = it },
-            label = { Text("Username") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
         OutlinedTextField(
             value = password, onValueChange = { password = it },
             label = { Text("Password") }, singleLine = true,
@@ -198,11 +177,9 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
                 busy = true
                 error = null
                 scope.launch(Dispatchers.Default) {
-                    val result = graph.login(username, password.toCharArray())
+                    val result = graph.login(password.toCharArray())
                     when (result) {
                         is LoginResult.Opened -> {
-                            // The relay token is carried on the result but not retained here yet;
-                            // messaging (net/ send/fetch) consumes it in the next slice.
                             nav.resetTo(Screen.Conversations)
                         }
                         LoginResult.Rejected -> error = "Incorrect password."
@@ -216,7 +193,7 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
     }
 }
 
-/** The shared two-column layout the placeholder screens used, scoped to this file. */
+/** The shared two-column layout. */
 @Composable
 private fun AuthScaffold(
     headline: String,

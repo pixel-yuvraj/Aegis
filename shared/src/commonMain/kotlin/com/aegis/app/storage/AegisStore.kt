@@ -100,7 +100,7 @@ class AegisStore private constructor(
          * fail to decrypt. Treat them as a storage format, not as documentation of the schema.
          */
         private const val ACCOUNT_ACCOUNT_ID = "account.accountId"
-        private const val ACCOUNT_USERNAME = "account.username"
+        private const val ACCOUNT_PHONE_NUMBER = "account.phoneNumber"
         private const val CONTACT_ACCOUNT_ID = "contact.accountId"
         private const val CONTACT_DISPLAY_NAME = "contact.displayName"
         private const val CONTACT_LOOKUP = "contact.lookup"
@@ -160,7 +160,7 @@ class AegisStore private constructor(
                 databaseKey.columnKey(name).useThenWipe { BlindIndex(it) }
 
             val accountAccountId = column(ACCOUNT_ACCOUNT_ID)
-            val accountUsername = column(ACCOUNT_USERNAME)
+            val accountPhoneNumber = column(ACCOUNT_PHONE_NUMBER)
             val contactAccountId = column(CONTACT_ACCOUNT_ID)
             val contactDisplayName = column(CONTACT_DISPLAY_NAME)
             val messageBody = column(MESSAGE_BODY)
@@ -180,7 +180,7 @@ class AegisStore private constructor(
 
             val closeables = listOf<AutoCloseable>(
                 accountAccountId,
-                accountUsername,
+                accountPhoneNumber,
                 contactAccountId,
                 contactDisplayName,
                 messageBody,
@@ -213,7 +213,7 @@ class AegisStore private constructor(
                 driver = driver,
                 accountAdapter = Account.Adapter(
                     accountIdAdapter = accountAccountId,
-                    usernameAdapter = accountUsername,
+                    phoneNumberAdapter = accountPhoneNumber,
                 ),
                 contactAdapter = Contact.Adapter(
                     accountIdAdapter = contactAccountId,

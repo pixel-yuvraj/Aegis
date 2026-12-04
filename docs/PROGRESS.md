@@ -15,13 +15,13 @@ on any other branch, that is a mistake.
 
 ## Where we are
 
-**Phases 0, 1, 2, 3, 4, 5 — complete and verified on physical hardware & host test suites. Phase 6 (Security & Compliance Documentation) is next up.**
+**Phases 0, 1, 2, 3, 4, 5 — complete and verified on physical hardware & host test suites. Backend relay server live on Render.**
 
 | Phase | State |
 |---|---|
 | 0 — Foundation | ✅ Complete |
-| 1 — Identity and core messaging | ✅ Complete — 36/36 device tests pass on physical Android hardware, password-only login UI, ZXing QR generation & CameraX + ML Kit QR scanning. |
-| 2 — Encrypted relay & cloud deployment | ✅ Complete — Ktor Netty persistent relay (`RelayStore`), Base64 DTOs (`:wire`), dynamic `PORT` resolution, multi-stage `Dockerfile` for zero-cost cloud deployment (Hugging Face / Oracle Cloud). |
+| 1 — Identity and core messaging | ✅ Complete — Username-free phone authentication, 145 host tests pass, password-only login UI, ZXing QR generation & CameraX + ML Kit QR scanning. |
+| 2 — Encrypted relay & cloud deployment | ✅ Complete — Ktor Netty persistent relay (`RelayStore`), Base64 DTOs (`:wire`), live deployment on Render (`https://aegis-relay-xiu7.onrender.com`), multi-stage `Dockerfile`. |
 | 3 — Shield Mode on Android | ✅ Complete — Default-on onion routing policy (`ShieldModeManager`), `AndroidTorProvider`, SOCKS5 proxy status UI. |
 | 4 — iOS parity | ✅ Complete — `Crypto.ios.kt` actuals, `IosTorProvider`, `IosPlatformBindings`, `NativeDriverFactory`. Both iOS Klib IR targets compile cleanly. |
 | 5 — Duress and kill switch | ✅ Complete — `DecoySeeder` synthetic decoy data seeding, silent local hardware Keystore key destruction (`destroyKey("aegis.ks.real")`) on duress login, 10s countdown Emergency Wipe UI, "Sever Contact" Double Ratchet session purge. |
