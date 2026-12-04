@@ -11,8 +11,8 @@ COPY server server
 # Grant execute permission to Gradle wrapper
 RUN chmod +x gradlew
 
-# Build the server distribution
-RUN ./gradlew :server:installDist --no-daemon
+# Build the server distribution using container's JDK without attempting toolchain downloads
+RUN ./gradlew :server:installDist --no-daemon -Porg.gradle.java.installations.auto-download=false
 
 # Stage 2: Lightweight JRE runtime container
 FROM eclipse-temurin:21-jre-alpine
