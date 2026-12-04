@@ -20,12 +20,6 @@ import com.aegis.app.storage.SqlCipherDriverFactory
 /**
  * The Android half of the graph: the real Keystore, the real Argon2id, and the two files.
  *
- * This is the **only** place in the app that decides where `slots.bin` and the database live, and it
- * puts both in `noBackupFilesDir`. `slots.bin` holds the only wrapped copy of the database key and
- * the database holds everything else, so a backup carrying either is a copy of the account that
- * outlives the device — and outlives a kill switch. `allowBackup="false"` in the manifest already
- * prevents that; this is the second control, so that one manifest edit cannot undo it silently.
- *
  * `applicationContext`, not the context passed in: a graph built from an Activity and held for the
  * process lifetime would leak that Activity across every rotation.
  */
@@ -42,18 +36,31 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
     override fun slotVaultStorage(): SlotVaultStorage =
         fileSlotVaultStorage(appContext.noBackupFilesDir.absolutePath)
 
-    // SqlCipherDriverFactory resolves the file inside noBackupFilesDir itself, from the name; see
-    // its KDoc for why SQLDelight's own useNoBackupDirectory flag cannot be used for this.
-    override fun driverFactory(): DriverFactory = SqlCipherDriverFactory(appContext)
+    override fun driverFactory(name: String): DriverFactory = SqlCipherDriverFactory(appContext, name)
 
-    // The libsignal-backed engine over this session's protocol tables. Compile-only until a device
-    // runs it: the crypto is entirely inside libsignal's JNI .so — see AndroidSignalProtocolEngine.
     override fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine =
         AndroidSignalProtocolEngine(store)
 
-    // The dev relay for the phase-1 demo. The emulator reaches the dev host's loopback at 10.0.2.2;
-    // a physical device needs this host's LAN IP, and phase 2 replaces the whole URL with the
-    // relay's .onion address. 10.11.17.32 is the dev host's Wi-Fi address (2026-08-30) — a one-off
-    // demo override; the emulator value is below in the comment for the next session.
-    override fun relayClient(): RelayClient = KtorRelayClient("http://10.11.17.32:8080")
+    /**
+     * Resolves the relay URL.
+     * Checks SharedPreferences for a custom relay URL/IP configured by the user,
+     * or defaults to the production cloud relay URL (`https://aegis-relay.koyeb.app`).
+     */
+    override fun relayClient(): RelayClient {
+        val prefs = appContext.getSharedPreferences("aegis_net_prefs", Context.MODE_PRIVATE)
+        val customIp = prefs.getString("relay_ip", null)?.trim()
+        val hostUrl = when {
+            customIp.isNullOrEmpty() -> DEFAULT_RELAY_URL
+            customIp.startsWith("http://") || customIp.startsWith("https://") -> customIp
+            else -> "http://$customIp:8080"
+        }
+        return KtorRelayClient(hostUrl)
+    }
+
+    override fun torProvider(): com.aegis.app.net.TorProvider =
+        com.aegis.app.net.AndroidTorProvider(appContext)
+
+    companion object {
+        const val DEFAULT_RELAY_URL = "https://aegis-relay.koyeb.app"
+    }
 }

@@ -18,6 +18,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -65,6 +66,14 @@ class KtorRelayClient(
     override suspend fun fetchEnvelopes(token: String): List<MessageEnvelope> =
         request("GET", "/envelopes", token = token)
 
+    override suspend fun ackEnvelope(token: String, envelopeId: String) {
+        request<Unit>("DELETE", "/envelopes/$envelopeId", token = token)
+    }
+
+    override suspend fun deleteAccount(token: String) {
+        request<Unit>("DELETE", "/account", token = token)
+    }
+
     private suspend inline fun <reified T> request(
         method: String,
         path: String,
@@ -80,6 +89,7 @@ class KtorRelayClient(
                     setBody(body)
                 }
             }
+            "DELETE" -> client.delete("$baseUrl$path") { authorize(token) }
             else -> error("unsupported method: $method")
         }
         if (response.status.value !in 200..299) {

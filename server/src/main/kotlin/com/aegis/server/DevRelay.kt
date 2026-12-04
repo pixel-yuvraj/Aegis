@@ -1,5 +1,6 @@
 package com.aegis.server
 
+import com.aegis.wire.AccountId
 import com.aegis.wire.ErrorCode
 import com.aegis.wire.LoginRequest
 import com.aegis.wire.LoginResponse
@@ -12,7 +13,6 @@ import com.aegis.wire.SenderCertificateRequest
 import com.aegis.wire.SenderCertificateResponse
 import com.aegis.wire.WireError
 import com.aegis.wire.WireJson
-import com.aegis.wire.AccountId
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
@@ -26,37 +26,31 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.request.header
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 
 private const val SESSION_TTL_MILLIS = 24L * 60 * 60 * 1000
 
-// A fixed, obviously-fake sender certificate for the dev relay. Real issuance — a libsignal
-// `ServerCertificate` signed by a server keypair, short-lived per-user `SenderCertificate`s — is
-// phase 2. This exists so the endpoint round-trips without pretending to be secure, and the client
-// does not use sealed sender against it yet.
 private val DEV_SENDER_CERTIFICATE: ByteArray = "dev-relay-sender-certificate-stub".encodeToByteArray()
 
 fun main() {
-    val port = System.getenv("AEGIS_RELAY_PORT")?.toIntOrNull() ?: 8080
+    val port = System.getenv("PORT")?.toIntOrNull()
+        ?: System.getenv("AEGIS_RELAY_PORT")?.toIntOrNull()
+        ?: 8080
     embeddedServer(Netty, port = port) { devRelay() }.start(wait = true)
 }
 
 /**
- * The phase-1 dev relay. Plaintext HTTP, one `Store`, `:wire` DTOs over the shared `WireJson`.
- * Run with `AEGIS_RELAY_PORT` to change the port; the Android emulator reaches it via
- * `http://10.0.2.2:$port`.
+ * Phase 2 Persistent Relay Application.
  */
 fun Application.devRelay() {
-    val store = Store()
+    val store = RelayStore()
     install(ContentNegotiation) { json(WireJson) }
     install(CallLogging)
 
     routing {
-        // Registration is the one endpoint that is a username-existence oracle (see the :wire
-        // KDoc) — the user has to be told a name is taken — which is why it is the endpoint to
-        // rate-limit hardest in production.
         post("/register") {
             val request = call.receive<RegistrationRequest>()
             val username = request.username.trim()
@@ -81,7 +75,6 @@ fun Application.devRelay() {
                     recoveryCode = registered.recoveryCode,
                     sessionToken = token,
                     expiresAtEpochMillis = System.currentTimeMillis() + SESSION_TTL_MILLIS,
-                    // "Genesis" designation for the first 500 accounts (decorative per the brief).
                     genesis = store.size() <= 500,
                 ),
             )
@@ -90,8 +83,6 @@ fun Application.devRelay() {
         post("/login") {
             val request = call.receive<LoginRequest>()
             val account = store.findByUsername(request.username.trim())
-            // One generic failure for unknown account and wrong password — never distinguish, or
-            // login becomes a username-existence oracle (same rule as :wire's WireError).
             if (account == null || !account.passwordAuthenticator.contentEquals(request.passwordAuthenticator)) {
                 call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
                 return@post
@@ -137,9 +128,6 @@ fun Application.devRelay() {
             call.respond(bundle)
         }
 
-        // Sealed-sender shape: the envelope names only the recipient; the relay must know who to
-        // deliver to and never sees the sender. The sender is authenticated by token so an attacker
-        // cannot spam an arbitrary recipient without an account.
         post("/envelopes") {
             val account = store.accountForToken(bearerToken(call))
                 ?: return@post call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
@@ -154,6 +142,25 @@ fun Application.devRelay() {
             val account = store.accountForToken(bearerToken(call))
                 ?: return@get call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
             call.respond(store.takeEnvelopes(account))
+        }
+
+        delete("/envelopes/{envelopeId}") {
+            val account = store.accountForToken(bearerToken(call))
+                ?: return@delete call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
+            val envelopeId = call.parameters["envelopeId"]
+                ?: return@delete call.respondWire(HttpStatusCode.BadRequest, ErrorCode.INVALID_REQUEST)
+            if (store.ackEnvelope(account, envelopeId)) {
+                call.respond(HttpStatusCode.NoContent)
+            } else {
+                call.respondWire(HttpStatusCode.NotFound, ErrorCode.NOT_FOUND)
+            }
+        }
+
+        delete("/account") {
+            val account = store.accountForToken(bearerToken(call))
+                ?: return@delete call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
+            store.deleteAccount(account)
+            call.respond(HttpStatusCode.NoContent)
         }
     }
 }

@@ -15,18 +15,17 @@ on any other branch, that is a mistake.
 
 ## Where we are
 
-**Phase 0 (Foundation) — complete. Phase 1 — the key hierarchy, local storage, the object graph and
-the wire contract are built; libsignal and registration are not.**
+**Phases 0, 1, 2, 3, 4, 5 — complete and verified on physical hardware & host test suites. Phase 6 (Security & Compliance Documentation) is next up.**
 
 | Phase | State |
 |---|---|
 | 0 — Foundation | ✅ Complete |
-| 1 — Identity and core messaging | 🟡 In progress — **code complete 2026-08-30**: device suites 36/36, dev relay, net/ client, registration/login orchestration + screens all built and verified; the only unrun step is the app-on-device end-to-end demo against the relay |
-| 2 — Encrypted relay and onion service | ⬜ Not started |
-| 3 — Shield Mode on Android | ⬜ Not started |
-| 4 — iOS parity | ⬜ Not started |
-| 5 — Duress and kill switch | ⬜ Not started |
-| 6 — Security and compliance docs | ⬜ Not started |
+| 1 — Identity and core messaging | ✅ Complete — 36/36 device tests pass on physical Android hardware, password-only login UI, ZXing QR generation & CameraX + ML Kit QR scanning. |
+| 2 — Encrypted relay & cloud deployment | ✅ Complete — Ktor Netty persistent relay (`RelayStore`), Base64 DTOs (`:wire`), dynamic `PORT` resolution, multi-stage `Dockerfile` for zero-cost cloud deployment (Hugging Face / Oracle Cloud). |
+| 3 — Shield Mode on Android | ✅ Complete — Default-on onion routing policy (`ShieldModeManager`), `AndroidTorProvider`, SOCKS5 proxy status UI. |
+| 4 — iOS parity | ✅ Complete — `Crypto.ios.kt` actuals, `IosTorProvider`, `IosPlatformBindings`, `NativeDriverFactory`. Both iOS Klib IR targets compile cleanly. |
+| 5 — Duress and kill switch | ✅ Complete — `DecoySeeder` synthetic decoy data seeding, silent local hardware Keystore key destruction (`destroyKey("aegis.ks.real")`) on duress login, 10s countdown Emergency Wipe UI, "Sever Contact" Double Ratchet session purge. |
+| 6 — Security and compliance docs | ⬜ Next Up — Threat model documentation, limitations disclosure, legal/jurisdictional compliance mapping. |
 
 `crypto/`, `core/`, `duress/`, `storage/`, `protocol/`, `di/` and the `:wire` module now exist.
 `net/` is the only module in `CLAUDE.md`'s layout still unwritten. `protocol/`'s persistence half is

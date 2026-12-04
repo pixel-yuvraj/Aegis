@@ -28,6 +28,8 @@ import com.aegis.wire.RecoveryRequest
 import com.aegis.wire.RegistrationRequest
 import com.aegis.wire.RegistrationResponse
 import com.aegis.wire.SenderCertificateResponse
+import kotlinx.coroutines.runBlocking
+import kotlin.test.assertIs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -95,16 +97,31 @@ class AppGraphTest {
     }
 
     @Test
-    fun `the duress password opens a decoy session and nothing else`() {
-        provision()
-        val opened = assertNotNull(unlock(DURESS_PASSWORD) as? UnlockOutcome.Opened)
-        assertEquals(SlotId.DECOY, opened.slot)
+    fun `the duress password opens a decoy session and triggers silent kill switch`() {
+        runBlocking {
+            provision()
+            val result = graph.login(DURESS_PASSWORD)
+            val opened = assertIs<LoginResult.Opened>(result)
+            assertTrue(opened.session.isDecoy)
 
-        val session = graph.signIn(opened)
-        assertTrue(session.isDecoy)
-        // Deliberately asserted: signIn does NOT fire the kill switch. Phase 5 owes that wiring, and
-        // this test exists so that turning it on is a visible change here rather than a silent one.
-        assertTrue(graph.keyVault.containsKey(SlotId.REAL.keystoreAlias))
+            // Phase 5: Real alias must be silently destroyed by the duress login
+            assertFalse(graph.keyVault.containsKey(SlotId.REAL.keystoreAlias))
+        }
+    }
+
+    @Test
+    fun `emergency wipe destroys both real and decoy keystore aliases`() {
+        runBlocking {
+            provision()
+            assertTrue(graph.keyVault.containsKey(SlotId.REAL.keystoreAlias))
+            assertTrue(graph.keyVault.containsKey(SlotId.DECOY.keystoreAlias))
+
+            graph.triggerEmergencyWipe()
+
+            assertNull(graph.session)
+            assertFalse(graph.keyVault.containsKey(SlotId.REAL.keystoreAlias))
+            assertFalse(graph.keyVault.containsKey(SlotId.DECOY.keystoreAlias))
+        }
     }
 
     @Test
@@ -222,19 +239,28 @@ private class FakeBindings : PlatformBindings {
 
     override fun slotVaultStorage(): SlotVaultStorage = storage.also { storagesCreated++ }
 
-    override fun driverFactory(): DriverFactory {
+    override fun driverFactory(name: String): DriverFactory {
         driverFactoriesCreated++
         if (failNextDriver) {
             failNextDriver = false
             return FailingDriverFactory
         }
-        return HostDriverFactory()
+        return HostDriverFactory(name)
     }
 
     override fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine =
         FakeSignalProtocolEngine
 
     override fun relayClient(): RelayClient = FakeRelayClient
+
+    override fun torProvider(): com.aegis.app.net.TorProvider = FakeTorProvider
+}
+
+private object FakeTorProvider : com.aegis.app.net.TorProvider {
+    override fun isConnected(): Boolean = true
+    override suspend fun startTor(): Boolean = true
+    override suspend fun stopTor() {}
+    override fun socksProxyPort(): Int = 9050
 }
 
 /**
@@ -251,6 +277,8 @@ private object FakeRelayClient : RelayClient {
     override suspend fun fetchPreKeys(accountId: AccountId): PreKeyBundleResponse = unused()
     override suspend fun sendEnvelope(token: String, envelope: MessageEnvelope) = unused()
     override suspend fun fetchEnvelopes(token: String): List<MessageEnvelope> = unused()
+    override suspend fun ackEnvelope(token: String, envelopeId: String) = unused()
+    override suspend fun deleteAccount(token: String) = unused()
 }
 
 /**

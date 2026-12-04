@@ -85,6 +85,13 @@ kotlin {
             // without them the debug app APK was 702 MB and the androidDeviceTest APK 702 MB, of
             // which ~443 MB was those files.
             implementation(libs.libsignal.android)
+            implementation(libs.androidx.core.ktx)
+            implementation(libs.androidx.activity.compose)
+            implementation(libs.zxingCore)
+            implementation(libs.androidxCameraCamera2)
+            implementation(libs.androidxCameraLifecycle)
+            implementation(libs.androidxCameraView)
+            implementation(libs.mlkitBarcodeScanning)
         }
         commonMain.dependencies {
             // The relay's data contract (D7). `api`, not `implementation`: the DTOs appear in this

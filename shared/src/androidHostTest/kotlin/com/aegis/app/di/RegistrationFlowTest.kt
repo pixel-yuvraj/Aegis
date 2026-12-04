@@ -168,9 +168,17 @@ private class FlowBindings : PlatformBindings {
     override fun argon2id(): Argon2id = FakeArgon2id()
     override fun aead(): Aead = JceAesGcm()
     override fun slotVaultStorage(): SlotVaultStorage = InMemorySlotVaultStorage()
-    override fun driverFactory(): DriverFactory = HostDriverFactory()
+    override fun driverFactory(name: String): DriverFactory = HostDriverFactory(name)
     override fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine = WorkingEngine
     override fun relayClient(): RelayClient = relay
+    override fun torProvider(): com.aegis.app.net.TorProvider = FlowTorProvider
+}
+
+private object FlowTorProvider : com.aegis.app.net.TorProvider {
+    override fun isConnected(): Boolean = true
+    override suspend fun startTor(): Boolean = true
+    override suspend fun stopTor() {}
+    override fun socksProxyPort(): Int = 9050
 }
 
 /** Records what the relay was asked, and answers with fixed values; flags force failures. */
@@ -205,6 +213,8 @@ private class RecordingRelayClient : RelayClient {
     override suspend fun fetchPreKeys(accountId: AccountId): PreKeyBundleResponse = error("unused")
     override suspend fun sendEnvelope(token: String, envelope: MessageEnvelope) = error("unused")
     override suspend fun fetchEnvelopes(token: String): List<MessageEnvelope> = error("unused")
+    override suspend fun ackEnvelope(token: String, envelopeId: String) = error("unused")
+    override suspend fun deleteAccount(token: String) = error("unused")
 }
 
 /** A [SignalProtocolEngine] that mints real-shaped keys, so registration can publish them. */

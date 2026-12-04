@@ -36,6 +36,8 @@ interface RelayClient {
     suspend fun fetchPreKeys(accountId: AccountId): PreKeyBundleResponse
     suspend fun sendEnvelope(token: String, envelope: MessageEnvelope)
     suspend fun fetchEnvelopes(token: String): List<MessageEnvelope>
+    suspend fun ackEnvelope(token: String, envelopeId: String)
+    suspend fun deleteAccount(token: String)
 }
 
 /** What the relay answered when a request failed. */

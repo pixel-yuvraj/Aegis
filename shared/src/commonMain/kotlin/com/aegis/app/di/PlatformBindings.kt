@@ -5,6 +5,7 @@ import com.aegis.app.crypto.Argon2id
 import com.aegis.app.crypto.KeyVault
 import com.aegis.app.crypto.SlotVaultStorage
 import com.aegis.app.net.RelayClient
+import com.aegis.app.net.TorProvider
 import com.aegis.app.protocol.ProtocolStore
 import com.aegis.app.protocol.SignalProtocolEngine
 import com.aegis.app.storage.DriverFactory
@@ -53,7 +54,7 @@ interface PlatformBindings {
      * Returned rather than used directly because a driver is opened per session, keyed by that
      * session's database key, and the factory outlives any one session.
      */
-    fun driverFactory(): DriverFactory
+    fun driverFactory(name: String = DriverFactory.DATABASE_NAME): DriverFactory
 
     /**
      * The Signal Protocol engine for one open session, bound to that session's [ProtocolStore].
@@ -78,4 +79,9 @@ interface PlatformBindings {
      * lives here so common code never hardcodes a host.
      */
     fun relayClient(): RelayClient
+
+    /**
+     * The Tor Provider for onion service transport (Phase 3).
+     */
+    fun torProvider(): TorProvider
 }

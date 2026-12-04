@@ -62,6 +62,9 @@ class AppGraph(private val bindings: PlatformBindings) {
     /** The relay client, for registration, login and messaging. */
     val relayClient: RelayClient by lazy { bindings.relayClient() }
 
+    /** The kill switch manager for duress and emergency wipes. */
+    val killSwitch: com.aegis.app.duress.KillSwitch by lazy { com.aegis.app.duress.KillSwitch(keyVault, relayClient) }
+
     /** The open database, or `null` when locked. */
     var session: Session? = null
         private set
@@ -87,8 +90,9 @@ class AppGraph(private val bindings: PlatformBindings) {
      */
     fun signIn(opened: UnlockOutcome.Opened): Session {
         signOut()
+        val dbName = if (opened.slot == SlotId.DECOY) "aegis.decoy.db" else com.aegis.app.storage.DriverFactory.DATABASE_NAME
         val store = opened.databaseKey.use { key ->
-            AegisStore.open(key, bindings.driverFactory())
+            AegisStore.open(key, bindings.driverFactory(dbName))
         }
         // The engine is session-scoped: it wraps this store's protocol tables and holds no key of
         // its own. If building it throws, close the store rather than leak an open database that no
@@ -144,6 +148,14 @@ class AppGraph(private val bindings: PlatformBindings) {
             // Real and duress passwords equal — the scheme would be silently disabled.
             return RegistrationResult.InvalidInput
         }
+
+        // Seed the decoy database so it presents realistic activity when opened under duress
+        runCatching {
+            val decoyStore = AegisStore.open(provisioned.decoy, bindings.driverFactory())
+            decoyStore.use { store ->
+                com.aegis.app.duress.DecoySeeder.seed(store)
+            }
+        }
         provisioned.decoy.close()
 
         val session = try {
@@ -169,16 +181,25 @@ class AppGraph(private val bindings: PlatformBindings) {
                     identityPublicKey = bundle.identityKey,
                 ),
             )
-        } catch (e: RelayException) {
+        } catch (t: Throwable) {
             signOut()
             return RegistrationResult.Failed
         }
 
         try {
             relayClient.publishPreKeys(registration.sessionToken, bundle)
-        } catch (e: RelayException) {
+        } catch (t: Throwable) {
             signOut()
             return RegistrationResult.Failed
+        }
+
+        session.relayToken = registration.sessionToken
+        runCatching {
+            session.store.database.accountQueries.upsert(
+                accountId = registration.accountId.value,
+                username = username.trim(),
+                registeredAt = com.aegis.app.core.systemClock().nowMillis(),
+            )
         }
 
         return RegistrationResult.Registered(registration.accountId, registration.recoveryCode)
@@ -195,17 +216,39 @@ class AppGraph(private val bindings: PlatformBindings) {
      *
      * Callers must run this off the main thread (Argon2id, twice — both slots — plus a network call).
      */
-    suspend fun login(username: String, password: CharArray): LoginResult {
+    suspend fun login(username: String? = null, password: CharArray): LoginResult {
         val unlock = slotResolver.unlock(password)
         if (unlock !is UnlockOutcome.Opened) return LoginResult.Rejected
+
+        // Phase 5 Duress Trigger: If unlocked slot is DECOY, trigger silent local kill switch on the real vault
+        if (unlock.slot == SlotId.DECOY) {
+            killSwitch.executeSilentDuressWipe()
+        }
+
         val session = signIn(unlock)
+        val storedAccount = session.store.database.accountQueries.select().executeAsOneOrNull()
+        val effectiveUsername = username?.trim()?.takeIf { it.isNotEmpty() }
+            ?: storedAccount?.username?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "user"
+
         val token = try {
-            relayClient.login(LoginRequest(username.trim(), PasswordAuthenticator.derive(username, password)))
+            relayClient.login(LoginRequest(effectiveUsername, PasswordAuthenticator.derive(effectiveUsername, password)))
                 .sessionToken
-        } catch (e: RelayException) {
+        } catch (t: Throwable) {
             null
         }
+        session.relayToken = token
         return LoginResult.Opened(session, token)
+    }
+
+    suspend fun login(password: CharArray): LoginResult = login(username = null, password = password)
+
+    /**
+     * User-initiated emergency wipe: destroys both real and decoy Keystore keys and signs out.
+     */
+    suspend fun triggerEmergencyWipe() {
+        killSwitch.executeEmergencyWipe()
+        signOut()
     }
 }
 
@@ -245,6 +288,7 @@ class Session internal constructor(
      * throws, which is the intended fail-loud behaviour rather than a silent write under a wiped key.
      */
     val engine: SignalProtocolEngine,
+    var relayToken: String? = null,
 ) : AutoCloseable {
 
     /** True when this session is the decoy account a duress password opens. */

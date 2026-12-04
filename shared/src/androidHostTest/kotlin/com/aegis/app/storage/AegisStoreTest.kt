@@ -383,7 +383,7 @@ class AegisStoreTest {
  * `internal` rather than private to this file because `di.AppGraphTest` needs the same driver, and a
  * second copy of it would be a second place for the `foreign_keys` pragma to be forgotten.
  */
-internal class HostDriverFactory : DriverFactory {
+internal class HostDriverFactory(val name: String = DriverFactory.DATABASE_NAME) : DriverFactory {
 
     lateinit var driver: SqlDriver
         private set
@@ -397,10 +397,10 @@ internal class HostDriverFactory : DriverFactory {
     override fun open(sqlCipherKey: ByteArray): SqlDriver {
         keySizeSeen = sqlCipherKey.size
         keyWasAllZero = sqlCipherKey.all { it == 0.toByte() }
-        return JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also {
-            AegisDatabase.Schema.create(it).value
-            it.execute(null, "PRAGMA foreign_keys = ON", 0)
-            driver = it
-        }
+        val drv = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        AegisDatabase.Schema.create(drv).value
+        drv.execute(null, "PRAGMA foreign_keys = ON", 0)
+        driver = drv
+        return drv
     }
 }
