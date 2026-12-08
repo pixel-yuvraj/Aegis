@@ -111,13 +111,30 @@ class SlotVault(
     internal fun unlockSlot(slot: SlotId, password: CharArray): DatabaseKey? {
         val record = readRecords()?.get(slot) ?: return null
         return deriveKek(password, record.salt, record.params).useThenWipe { kek ->
-            val outer = keyVault.unwrap(
-                alias = aliasFor(slot),
-                sealed = record.wrappedKey,
-                aad = SlotRecordCodec.associatedData(
-                    slot, record.params, record.salt, SlotRecordCodec.LAYER_HARDWARE,
-                ),
-            )
+            val outer = try {
+                keyVault.unwrap(
+                    alias = aliasFor(slot),
+                    sealed = record.wrappedKey,
+                    aad = SlotRecordCodec.associatedData(
+                        slot, record.params, record.salt, SlotRecordCodec.LAYER_HARDWARE,
+                    ),
+                )
+            } catch (e: KeyVaultException) {
+                if (e.reason == KeyVaultException.Reason.DEVICE_LOCKED || e.reason == KeyVaultException.Reason.UNAVAILABLE) {
+                    runCatching {
+                        keyVault.ensureKey(aliasFor(slot))
+                        keyVault.unwrap(
+                            alias = aliasFor(slot),
+                            sealed = record.wrappedKey,
+                            aad = SlotRecordCodec.associatedData(
+                                slot, record.params, record.salt, SlotRecordCodec.LAYER_HARDWARE,
+                            ),
+                        )
+                    }.getOrNull()
+                } else {
+                    throw e
+                }
+            }
             outer?.useThenWipe { inner ->
                 val raw = aead.open(
                     key = kek,

@@ -234,6 +234,7 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
 
     val session = graph.session!!
     var conversationItems by remember { mutableStateOf(emptyList<ConversationItem>()) }
+    var contactActiveMap by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var syncStatus by remember { mutableStateOf<String?>(null) }
     val syncVersion by session.syncVersion.collectAsState()
     val scope = rememberCoroutineScope()
@@ -250,6 +251,27 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
 
     LaunchedEffect(syncVersion) {
         loadData()
+    }
+
+    LaunchedEffect(conversationItems) {
+        if (conversationItems.isNotEmpty() && graph != null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val map = mutableMapOf<String, Boolean>()
+                for (item in conversationItems) {
+                    val accId = item.contact?.accountId ?: continue
+                    val isActive = runCatching {
+                        graph.relayClient.fetchPreKeys(com.aegis.wire.AccountId(accId))
+                        true
+                    }.getOrElse { e ->
+                        if (e is com.aegis.app.net.RelayException && e.code == com.aegis.wire.ErrorCode.NOT_FOUND) false else true
+                    }
+                    map[accId] = isActive
+                }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    contactActiveMap = map
+                }
+            }
+        }
     }
 
     Column(
@@ -487,6 +509,9 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
             ) {
                 items(conversationItems) { item ->
                     val displayName = item.contact?.displayName ?: item.conversation.contactId
+                    val isContactActive = contactActiveMap[item.contact?.accountId] ?: true
+                    val dotColor = if (isContactActive) androidx.compose.ui.graphics.Color(0xFF4CAF50) else androidx.compose.ui.graphics.Color(0xFFE53935)
+
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -530,7 +555,7 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                                         .size(14.dp)
                                         .align(Alignment.BottomEnd)
                                         .background(
-                                            color = androidx.compose.ui.graphics.Color(0xFF4CAF50),
+                                            color = dotColor,
                                             shape = CircleShape,
                                         )
                                         .border(
@@ -550,16 +575,16 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                                     Text(
                                         text = displayName,
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = if (isContactActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                                         maxLines = 1,
                                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = if (item.lastMessage != null) "Encrypted" else "",
+                                        text = if (!isContactActive) "Account Deleted" else if (item.lastMessage != null) "Encrypted" else "",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = if (!isContactActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                     )
                                 }
                                 Spacer(Modifier.height(4.dp))
@@ -617,6 +642,25 @@ fun ChatScreen(
         loadMessages()
     }
 
+    var isContactActive by remember(contact?.accountId) { mutableStateOf(true) }
+
+    LaunchedEffect(contact?.accountId) {
+        val accId = contact?.accountId ?: return@LaunchedEffect
+        if (graph != null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val active = runCatching {
+                    graph.relayClient.fetchPreKeys(com.aegis.wire.AccountId(accId))
+                    true
+                }.getOrElse { e ->
+                    if (e is com.aegis.app.net.RelayException && e.code == com.aegis.wire.ErrorCode.NOT_FOUND) false else true
+                }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    isContactActive = active
+                }
+            }
+        }
+    }
+
     var showSeverDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showSafetyNumberDialog by remember { mutableStateOf(false) }
@@ -626,7 +670,8 @@ fun ChatScreen(
         val activeContact = contact!!
         val peerAddress = ProtocolAddress(activeContact.accountId, ProtocolAddress.LOCAL_DEVICE_ID)
         val safetyNumber = remember(activeContact.accountId) {
-            session.store.protocol.computeSafetyNumber(peerAddress) ?: "00000 00000 00000 00000 00000 00000"
+            val ownPublicKey = runCatching { session.engine.identityPublicKey() }.getOrNull()
+            session.store.protocol.computeSafetyNumber(peerAddress, ownPublicKey) ?: "00000 00000 00000 00000 00000 00000"
         }
         var isVerified by remember(activeContact.accountId) {
             mutableStateOf(session.store.protocol.peerIdentityVerifiedAt(peerAddress) != null)
@@ -785,7 +830,7 @@ fun ChatScreen(
                         .padding(end = 8.dp)
                         .size(10.dp)
                         .background(
-                            color = androidx.compose.ui.graphics.Color(0xFF4CAF50),
+                            color = if (isContactActive) androidx.compose.ui.graphics.Color(0xFF4CAF50) else androidx.compose.ui.graphics.Color(0xFFE53935),
                             shape = CircleShape,
                         )
                 )
@@ -793,14 +838,15 @@ fun ChatScreen(
                     Text(
                         text = contact?.displayName ?: screen.displayName,
                         style = MaterialTheme.typography.titleLarge,
+                        color = if (isContactActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                     contact?.accountId?.let {
                         Text(
-                            text = it,
+                            text = if (isContactActive) it else "$it • Account Deleted",
                             style = AegisFingerprintStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isContactActive) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
@@ -876,9 +922,16 @@ fun ChatScreen(
             }
         }
 
-        error?.let {
+        if (!isContactActive) {
             Spacer(Modifier.height(4.dp))
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Text(
+                "This account has been deleted on the relay and is no longer accepting messages.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else if (error != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
 
         Spacer(Modifier.height(8.dp))
@@ -891,8 +944,9 @@ fun ChatScreen(
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
-                placeholder = { Text("Encrypted message…") },
+                placeholder = { Text(if (isContactActive) "Encrypted message…" else "Account deleted") },
                 modifier = Modifier.weight(1f),
+                enabled = isContactActive,
                 singleLine = true,
             )
             Button(
@@ -915,7 +969,7 @@ fun ChatScreen(
                         }
                     }
                 },
-                enabled = !busy && inputText.isNotBlank(),
+                enabled = isContactActive && !busy && inputText.isNotBlank(),
             ) {
                 Text(if (busy) "…" else "Send")
             }

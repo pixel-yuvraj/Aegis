@@ -148,6 +148,17 @@ class ProtocolStoreTest {
         assertFalse(stored[0].contentEquals(stored[1]), "AEAD must not be deterministic")
     }
 
+    @Test
+    fun `computeSafetyNumber is symmetric regardless of caller order`() {
+        val alicePubKey = ByteArray(33) { (it + 1).toByte() }
+        val bobPubKey = ByteArray(33) { (it + 50).toByte() }
+
+        val numberAliceComputesForBob = protocol.computeSafetyNumber(alicePubKey, bobPubKey)
+        val numberBobComputesForAlice = protocol.computeSafetyNumber(bobPubKey, alicePubKey)
+
+        assertEquals(numberAliceComputesForBob, numberBobComputesForAlice)
+    }
+
     // ---------------------------------------------------------------- prekeys
 
     @Test

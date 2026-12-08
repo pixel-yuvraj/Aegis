@@ -93,22 +93,34 @@ internal class AndroidKeystoreKeyVault : KeyVault {
         if (sealed.isEmpty()) return null
         val ivSize = sealed[0].toInt() and 0xFF
         if (ivSize == 0 || sealed.size < 1 + ivSize + TAG_SIZE) return null
-        return try {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(
-                Cipher.DECRYPT_MODE,
-                key,
-                GCMParameterSpec(TAG_SIZE * 8, sealed, 1, ivSize),
-            )
-            cipher.updateAAD(aad)
-            cipher.doFinal(sealed, 1 + ivSize, sealed.size - 1 - ivSize)
-        } catch (_: AEADBadTagException) {
-            null
-        } catch (_: BadPaddingException) {
-            // Some providers report a tag mismatch as the supertype.
-            null
-        } catch (e: Exception) {
-            throw e.asKeyVaultException("unwrap failed for $alias")
+
+        var attempts = 0
+        while (true) {
+            try {
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(
+                    Cipher.DECRYPT_MODE,
+                    key,
+                    GCMParameterSpec(TAG_SIZE * 8, sealed, 1, ivSize),
+                )
+                cipher.updateAAD(aad)
+                return cipher.doFinal(sealed, 1 + ivSize, sealed.size - 1 - ivSize)
+            } catch (_: AEADBadTagException) {
+                return null
+            } catch (_: BadPaddingException) {
+                // Some providers report a tag mismatch as the supertype.
+                return null
+            } catch (e: Exception) {
+                attempts++
+                if (attempts < 3 && isTransientKeystoreException(e)) {
+                    try { Thread.sleep(50) } catch (_: InterruptedException) {}
+                    continue
+                }
+                if (e is UserNotAuthenticatedException || e.message?.contains("locked", ignoreCase = true) == true) {
+                    return null
+                }
+                throw e.asKeyVaultException("unwrap failed for $alias")
+            }
         }
     }
 
@@ -154,11 +166,7 @@ internal class AndroidKeystoreKeyVault : KeyVault {
     private fun generateKey(alias: String): SecretKey =
         try {
             generateKey(alias, strongBox = true)
-        } catch (_: StrongBoxUnavailableException) {
-            generateKey(alias, strongBox = false)
-        } catch (_: ProviderException) {
-            // Some implementations advertise StrongBox and then fail generation with the generic
-            // supertype instead of the documented subclass. Treated identically.
+        } catch (_: Throwable) {
             generateKey(alias, strongBox = false)
         }
 
@@ -171,13 +179,18 @@ internal class AndroidKeystoreKeyVault : KeyVault {
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setRandomizedEncryptionRequired(true)
-            .setUnlockedDeviceRequired(true)
             .setIsStrongBoxBacked(strongBox)
             .build()
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
             .apply { init(spec) }
             .generateKey()
     }
+
+    private fun isTransientKeystoreException(e: Exception): Boolean =
+        e is UserNotAuthenticatedException ||
+            e is KeyStoreException ||
+            e.message?.contains("locked", ignoreCase = true) == true ||
+            e.message?.contains("busy", ignoreCase = true) == true
 
     /**
      * Reports where the key actually ended up, rather than where it was asked to go.

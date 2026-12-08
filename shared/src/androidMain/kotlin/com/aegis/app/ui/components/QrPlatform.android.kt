@@ -125,50 +125,59 @@ actual fun QrScannerDialog(onScanResult: (String) -> Unit, onDismiss: () -> Unit
                         AndroidView(
                             factory = { ctx ->
                                 val previewView = PreviewView(ctx)
-                                val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                                cameraProviderFuture.addListener({
-                                    val cameraProvider = cameraProviderFuture.get()
-                                    val preview = Preview.Builder().build().also {
-                                        it.setSurfaceProvider(previewView.surfaceProvider)
-                                    }
-                                    val imageAnalyzer = ImageAnalysis.Builder()
-                                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                        .build()
+                                try {
+                                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                                    cameraProviderFuture.addListener({
+                                        try {
+                                            val cameraProvider = cameraProviderFuture.get()
+                                            val preview = Preview.Builder().build().also {
+                                                it.setSurfaceProvider(previewView.surfaceProvider)
+                                            }
+                                            val imageAnalyzer = ImageAnalysis.Builder()
+                                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                                .build()
 
-                                    val scanner = BarcodeScanning.getClient()
-                                    imageAnalyzer.setAnalyzer(cameraExecutor) { imageProxy: ImageProxy ->
-                                        val mediaImage = imageProxy.image
-                                        if (mediaImage != null) {
-                                            val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-                                            scanner.process(image)
-                                                .addOnSuccessListener { barcodes: List<Barcode> ->
-                                                    for (barcode in barcodes) {
-                                                        barcode.rawValue?.let { scannedValue: String ->
-                                                            onScanResult(scannedValue)
-                                                            cameraProvider.unbindAll()
-                                                            return@addOnSuccessListener
-                                                        }
+                                            val scanner = BarcodeScanning.getClient()
+                                            imageAnalyzer.setAnalyzer(cameraExecutor) { imageProxy: ImageProxy ->
+                                                try {
+                                                    val mediaImage = imageProxy.image
+                                                    if (mediaImage != null) {
+                                                        val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+                                                        scanner.process(image)
+                                                            .addOnSuccessListener { barcodes: List<Barcode> ->
+                                                                for (barcode in barcodes) {
+                                                                    barcode.rawValue?.let { scannedValue: String ->
+                                                                        onScanResult(scannedValue)
+                                                                        runCatching { cameraProvider.unbindAll() }
+                                                                        return@addOnSuccessListener
+                                                                    }
+                                                                }
+                                                            }
+                                                            .addOnFailureListener { imageProxy.close() }
+                                                            .addOnCompleteListener { imageProxy.close() }
+                                                    } else {
+                                                        imageProxy.close()
                                                     }
+                                                } catch (t: Throwable) {
+                                                    t.printStackTrace()
+                                                    runCatching { imageProxy.close() }
                                                 }
-                                                .addOnFailureListener { }
-                                                .addOnCompleteListener { imageProxy.close() }
-                                        } else {
-                                            imageProxy.close()
-                                        }
-                                    }
+                                            }
 
-                                    try {
-                                        cameraProvider.unbindAll()
-                                        cameraProvider.bindToLifecycle(
-                                            lifecycleOwner,
-                                            CameraSelector.DEFAULT_BACK_CAMERA,
-                                            preview,
-                                            imageAnalyzer
-                                        )
-                                    } catch (exc: Exception) {
-                                        exc.printStackTrace()
-                                    }
-                                }, ContextCompat.getMainExecutor(ctx))
+                                            cameraProvider.unbindAll()
+                                            cameraProvider.bindToLifecycle(
+                                                lifecycleOwner,
+                                                CameraSelector.DEFAULT_BACK_CAMERA,
+                                                preview,
+                                                imageAnalyzer
+                                            )
+                                        } catch (t: Throwable) {
+                                            t.printStackTrace()
+                                        }
+                                    }, ContextCompat.getMainExecutor(ctx))
+                                } catch (t: Throwable) {
+                                    t.printStackTrace()
+                                }
                                 previewView
                             },
                             modifier = Modifier.fillMaxSize()

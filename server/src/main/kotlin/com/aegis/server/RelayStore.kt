@@ -191,11 +191,7 @@ class RelayStore(dbUrlOverride: String? = null) {
 
     private fun normalizePhone(phone: String): String {
         val digits = phone.filter { it.isDigit() }
-        return when {
-            digits.length == 12 && digits.startsWith("91") -> digits.substring(2)
-            digits.length == 11 && digits.startsWith("0") -> digits.substring(1)
-            else -> digits
-        }
+        return if (digits.length >= 10) digits.takeLast(10) else digits
     }
 
     fun findByPhoneNumber(phoneNumber: String): Account? {
@@ -394,7 +390,12 @@ class RelayStore(dbUrlOverride: String? = null) {
      * and queued envelopes from the server relay.
      */
     fun deleteAccount(account: Account) {
+        val norm = normalizePhone(account.phoneNumber)
         byPhoneNumber.remove(account.phoneNumber)
+        byPhoneNumber.remove(norm)
+        byPhoneNumber.remove("+91$norm")
+        byPhoneNumber.entries.removeIf { it.value.accountId == account.accountId || normalizePhone(it.key) == norm }
+
         byAccountId.remove(account.accountId.value)
         account.sessionTokens.forEach { byToken.remove(it) }
         account.sessionTokens.clear()
@@ -405,8 +406,10 @@ class RelayStore(dbUrlOverride: String? = null) {
 
         runCatching {
             DriverManager.getConnection(dbUrl).use { conn ->
-                conn.prepareStatement("DELETE FROM accounts WHERE account_id = ?").use { ps ->
+                conn.prepareStatement("DELETE FROM accounts WHERE account_id = ? OR phone_number = ? OR phone_number = ?").use { ps ->
                     ps.setString(1, account.accountId.value)
+                    ps.setString(2, account.phoneNumber)
+                    ps.setString(3, norm)
                     ps.executeUpdate()
                 }
                 conn.prepareStatement("DELETE FROM session_tokens WHERE account_id = ?").use { ps ->

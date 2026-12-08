@@ -60,7 +60,7 @@ class RegistrationFlowTest {
 
             assertEquals(1, bindings.relay.registered.size)
             val request = bindings.relay.registered.single()
-            assertEquals("+919000000000", request.phoneNumber)
+            assertEquals("9000000000", request.phoneNumber)
             assertTrue(request.identityPublicKey.isNotEmpty())
             assertTrue(request.passwordAuthenticator.isNotEmpty())
             assertEquals(1, bindings.relay.published.size)
@@ -108,7 +108,7 @@ class RegistrationFlowTest {
             assertNotNull(graph.session)
             assertEquals("token-1", opened.relayToken)
             assertEquals(1, bindings.relay.logins.size)
-            assertEquals("+919000000000", bindings.relay.logins.single().phoneNumber)
+            assertEquals("9000000000", bindings.relay.logins.single().phoneNumber)
         }
     }
 
@@ -145,13 +145,27 @@ class RegistrationFlowTest {
             assertIs<RegistrationResult.Registered>(graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000000"))
             graph.signOut()
 
+            bindings.storages["slots_9000000000.bin"]?.delete()
             bindings.storages["slots_919000000000.bin"]?.delete()
 
             val result = graph.login("+919000000000", REAL_PASSWORD)
             val opened = assertIs<LoginResult.Opened>(result)
             assertNotNull(graph.session)
             assertEquals("token-1", opened.relayToken)
-            assertEquals("+919000000000", graph.session!!.store.database.accountQueries.select().executeAsOne().phoneNumber)
+            assertEquals("9000000000", graph.session!!.store.database.accountQueries.select().executeAsOne().phoneNumber)
+        }
+    }
+
+    @Test
+    fun `login with formatted phone number unlocks same normalized account database`() {
+        runBlocking {
+            assertIs<RegistrationResult.Registered>(graph.register(REAL_PASSWORD, DURESS_PASSWORD, "9000000000"))
+            graph.signOut()
+
+            val result = graph.login("+91 9000000000", REAL_PASSWORD)
+            assertIs<LoginResult.Opened>(result)
+            assertNotNull(graph.session)
+            assertEquals("9000000000", graph.session!!.store.database.accountQueries.select().executeAsOne().phoneNumber)
         }
     }
 

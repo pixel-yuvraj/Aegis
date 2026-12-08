@@ -58,7 +58,9 @@ class RelayException(val code: ErrorCode, val retryAfterSeconds: Int?) :
 object PasswordAuthenticator {
     fun derive(username: String, password: CharArray): ByteArray =
         encodeUtf8(password).useThenWipe { passwordBytes ->
-            val combined = (username.trim() + ":").encodeToByteArray() + passwordBytes
+            val digits = username.filter { it.isDigit() }
+            val normalizedUser = if (digits.length >= 10) digits.takeLast(10) else username.trim()
+            val combined = ("$normalizedUser:").encodeToByteArray() + passwordBytes
             try {
                 Sha256.digest(combined)
             } finally {

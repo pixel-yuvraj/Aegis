@@ -108,25 +108,48 @@ class AppGraph(private val bindings: PlatformBindings) {
 
     fun normalizePhoneNumber(phoneNumber: String): String {
         val digits = phoneNumber.filter { it.isDigit() }
-        return when {
-            digits.length == 12 && digits.startsWith("91") -> digits.substring(2)
-            digits.length == 11 && digits.startsWith("0") -> digits.substring(1)
-            else -> digits
-        }
+        return if (digits.length >= 10) digits.takeLast(10) else digits
     }
 
     fun phoneStorageKey(phoneNumber: String): String {
-        val digits = phoneNumber.filter { it.isDigit() }
-        return if (digits.isNotEmpty()) digits else "default"
+        val normalized = normalizePhoneNumber(phoneNumber)
+        return if (normalized.isNotEmpty()) normalized else "default"
+    }
+
+    /**
+     * Resolves the storage key for a phone number by checking existing provisioned vaults in candidate order:
+     * 1. Normalized 10-digit phone number (e.g. "9876543210")
+     * 2. Raw digits (e.g. "919876543210" for legacy data)
+     * 3. "default" (for legacy data)
+     */
+    fun resolveStorageKey(phoneNumber: String): String {
+        val normalizedKey = phoneStorageKey(phoneNumber)
+        if (normalizedKey != "default") {
+            val normalizedVault = slotVaultFor(normalizedKey)
+            if (normalizedVault.isProvisioned()) return normalizedKey
+
+            val digits = phoneNumber.filter { it.isDigit() }
+            if (digits.isNotEmpty() && digits != normalizedKey) {
+                val digitsVault = slotVaultFor(digits)
+                if (digitsVault.isProvisioned()) return digits
+
+                val altDigits = if (digits.length == 12 && digits.startsWith("91")) digits.substring(2) else if (digits.length == 10) "91$digits" else digits
+                if (altDigits != digits && altDigits != normalizedKey) {
+                    val altVault = slotVaultFor(altDigits)
+                    if (altVault.isProvisioned()) return altDigits
+                }
+            }
+        }
+        val defaultVault = slotVaultFor("default")
+        if (defaultVault.isProvisioned() && phoneNumber.isEmpty()) return "default"
+        return normalizedKey
     }
 
     fun isSamePhoneNumber(p1: String, p2: String): Boolean {
         if (p1 == p2) return true
-        val d1 = p1.filter { it.isDigit() }
-        val d2 = p2.filter { it.isDigit() }
-        if (d1 == d2) return true
-        val n1 = if (d1.length == 12 && d1.startsWith("91")) d1.substring(2) else d1
-        val n2 = if (d2.length == 12 && d2.startsWith("91")) d2.substring(2) else d2
+        val n1 = normalizePhoneNumber(p1)
+        val n2 = normalizePhoneNumber(p2)
+        if (n1.isEmpty() || n2.isEmpty()) return p1.trim() == p2.trim()
         return n1 == n2
     }
 
@@ -221,7 +244,7 @@ class AppGraph(private val bindings: PlatformBindings) {
         phoneNumber: String,
         oneTimePreKeyCount: Int = 20,
     ): RegistrationResult {
-        val trimmedPhone = phoneNumber.trim()
+        val trimmedPhone = normalizePhoneNumber(phoneNumber)
         val vault = slotVaultFor(trimmedPhone)
 
         if (vault.isProvisioned()) {
@@ -237,6 +260,9 @@ class AppGraph(private val bindings: PlatformBindings) {
             return RegistrationResult.AlreadyProvisioned
         } catch (e: IllegalArgumentException) {
             return RegistrationResult.InvalidInput
+        } catch (t: Throwable) {
+            rollbackProvisioning(trimmedPhone)
+            return RegistrationResult.Failed
         }
 
         val key = phoneStorageKey(trimmedPhone)
@@ -304,89 +330,81 @@ class AppGraph(private val bindings: PlatformBindings) {
      * session token.
      */
     suspend fun login(phoneNumber: String, password: CharArray): LoginResult {
-        val targetPhone = phoneNumber.trim().ifEmpty { getLastPhoneNumber() ?: "" }
-        var vault = slotVaultFor(targetPhone)
-        var key = phoneStorageKey(targetPhone)
+        val rawPhone = phoneNumber.trim().ifEmpty { getLastPhoneNumber() ?: "" }
+        val targetPhone = normalizePhoneNumber(rawPhone)
+        val key = resolveStorageKey(targetPhone)
+        val vault = slotVaultFor(key)
 
         if (!vault.isProvisioned()) {
-            val digits = targetPhone.filter { it.isDigit() }
-            val altKey = if (digits.length == 12 && digits.startsWith("91")) digits.substring(2) else if (digits.length == 10) "91$digits" else digits
-            val altVault = slotVaultFor(altKey)
-            if (altVault.isProvisioned()) {
-                vault = altVault
-                key = phoneStorageKey(altKey)
-            } else {
-                val defaultVault = slotVaultFor("")
-                if (defaultVault.isProvisioned()) {
-                    vault = defaultVault
-                    key = "default"
-                } else if (targetPhone.isNotEmpty()) {
-                    // Device does not have local vault for this phone number yet (e.g. app data wiped or new device).
-                    // Attempt remote authentication against the relay server.
-                    val passAuth = PasswordAuthenticator.derive(targetPhone, password)
-                    val loginResp = try {
-                        relayClient.login(LoginRequest(targetPhone, passAuth))
-                    } catch (t: Throwable) {
-                        return LoginResult.Rejected
-                    }
-
-                    // Remote credentials verified! Provision local vault for this account on this device.
-                    val duressPass = (password.concatToString() + "_decoy").toCharArray()
-                    val provisioned = try {
-                        vault.provision(password, duressPass)
-                    } catch (t: Throwable) {
-                        return LoginResult.Rejected
-                    }
-
-                    val dbName = if (key == "default") com.aegis.app.storage.DriverFactory.DATABASE_NAME else "aegis_$key.db"
-                    val session = try {
-                        signIn(UnlockOutcome.Opened(SlotId.REAL, provisioned.real), dbName = dbName)
-                    } catch (t: Throwable) {
-                        rollbackProvisioning(targetPhone)
-                        return LoginResult.Rejected
-                    }
-
-                    session.phoneNumber = targetPhone
-                    session.passwordAuthenticator = passAuth
-                    session.relayToken = loginResp.sessionToken
-                    session.store.database.accountQueries.upsert(
-                        accountId = loginResp.accountId.value,
-                        phoneNumber = targetPhone,
-                        registeredAt = com.aegis.app.core.systemClock().nowMillis(),
-                    )
-
-                    runCatching {
-                        if (!session.engine.isRegistered()) {
-                            session.engine.createIdentity()
-                        }
-                        val bundle = session.engine.generatePreKeys(20)
-                        relayClient.publishPreKeys(loginResp.sessionToken, bundle)
-                    }
-
-                    lastRegisteredPhone = targetPhone
-                    return LoginResult.Opened(session, loginResp.sessionToken)
-                } else {
+            if (targetPhone.isNotEmpty()) {
+                // Device does not have local vault for this phone number yet (e.g. app data wiped or new device).
+                // Attempt remote authentication against the relay server.
+                val passAuth = PasswordAuthenticator.derive(targetPhone, password)
+                val loginResp = try {
+                    relayClient.login(LoginRequest(targetPhone, passAuth))
+                } catch (t: Throwable) {
                     return LoginResult.Rejected
                 }
+
+                // Remote credentials verified! Provision local vault for this account on this device.
+                val duressPass = (password.concatToString() + "_decoy").toCharArray()
+                val provisioned = try {
+                    vault.provision(password, duressPass)
+                } catch (t: Throwable) {
+                    return LoginResult.Rejected
+                }
+
+                val dbName = if (key == "default") com.aegis.app.storage.DriverFactory.DATABASE_NAME else "aegis_$key.db"
+                val session = try {
+                    signIn(UnlockOutcome.Opened(SlotId.REAL, provisioned.real), dbName = dbName)
+                } catch (t: Throwable) {
+                    rollbackProvisioning(targetPhone)
+                    return LoginResult.Rejected
+                }
+
+                session.phoneNumber = targetPhone
+                session.passwordAuthenticator = passAuth
+                session.relayToken = loginResp.sessionToken
+                session.store.database.accountQueries.upsert(
+                    accountId = loginResp.accountId.value,
+                    phoneNumber = targetPhone,
+                    registeredAt = com.aegis.app.core.systemClock().nowMillis(),
+                )
+
+                runCatching {
+                    if (!session.engine.isRegistered()) {
+                        session.engine.createIdentity()
+                    }
+                    val bundle = session.engine.generatePreKeys(20)
+                    relayClient.publishPreKeys(loginResp.sessionToken, bundle)
+                }
+
+                saveLastPhoneNumber(targetPhone)
+                return LoginResult.Opened(session, loginResp.sessionToken)
+            } else {
+                return LoginResult.Rejected
             }
         }
 
         val resolver = SlotResolver(vault)
-        val unlock = resolver.unlock(password)
-        if (unlock !is UnlockOutcome.Opened) return LoginResult.Rejected
+        val opened = when (val unlock = resolver.unlock(password)) {
+            is UnlockOutcome.Opened -> unlock
+            is UnlockOutcome.Unavailable -> return LoginResult.Unavailable(unlock.cause)
+            UnlockOutcome.Rejected -> return LoginResult.Rejected
+        }
 
-        if (unlock.slot == SlotId.DECOY) {
+        if (opened.slot == SlotId.DECOY) {
             val aliasPrefix = if (key == "default") "aegis.ks" else "aegis.ks.$key"
             keyVault.destroyKey("$aliasPrefix.real")
         }
 
-        val dbName = if (unlock.slot == SlotId.DECOY) {
+        val dbName = if (opened.slot == SlotId.DECOY) {
             if (key == "default") "aegis.decoy.db" else "aegis_decoy_$key.db"
         } else {
             if (key == "default") com.aegis.app.storage.DriverFactory.DATABASE_NAME else "aegis_$key.db"
         }
 
-        val session = signIn(unlock, dbName = dbName)
+        val session = signIn(opened, dbName = dbName)
         if (!session.isDecoy && !session.engine.isRegistered()) {
             runCatching {
                 session.engine.createIdentity()
@@ -451,10 +469,13 @@ class AppGraph(private val bindings: PlatformBindings) {
 
         val activePhone = currentSession?.phoneNumber ?: getLastPhoneNumber() ?: ""
         val key = phoneStorageKey(activePhone)
+        val aliasPrefix = if (key == "default") "aegis.ks" else "aegis.ks.$key"
         val name = if (key == "default") "slots.bin" else "slots_$key.bin"
 
         // Destroy Keystore keys (real & decoy)
         killSwitch.executeEmergencyWipe()
+        runCatching { keyVault.destroyKey("$aliasPrefix.real") }
+        runCatching { keyVault.destroyKey("$aliasPrefix.decoy") }
 
         // Erase local vault storage files
         runCatching { bindings.slotVaultStorage().delete() }
@@ -489,6 +510,8 @@ sealed interface LoginResult {
     data class Opened(val session: Session, val relayToken: String?) : LoginResult
     /** Neither slot matched the password. */
     data object Rejected : LoginResult
+    /** Keystore or device state issue (e.g. device locked). */
+    data class Unavailable(val cause: Exception) : LoginResult
 }
 
 /**

@@ -8,8 +8,8 @@ import com.aegis.app.ui.AegisApp
 import com.aegis.app.ui.theme.AegisTheme
 
 @Composable
-fun App(graph: AppGraph? = null) {
+fun App(graph: AppGraph? = null, isPaused: Boolean = false) {
     AegisTheme {
-        AegisApp(graph, modifier = Modifier.safeContentPadding())
+        AegisApp(graph, isPaused = isPaused, modifier = Modifier.safeContentPadding())
     }
 }

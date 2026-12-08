@@ -339,7 +339,7 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable {
-                        runCatching { uriHandler.openUri("https://aegis-relay.onrender.com/terms") }
+                        runCatching { uriHandler.openUri("https://aegis-relay-xiu7.onrender.com/terms") }
                     },
                 )
                 Text(
@@ -352,7 +352,7 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable {
-                        runCatching { uriHandler.openUri("https://aegis-relay.onrender.com/privacy") }
+                        runCatching { uriHandler.openUri("https://aegis-relay-xiu7.onrender.com/privacy") }
                     },
                 )
             }
@@ -447,7 +447,8 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
                     ) {
                         Column {
                             Text("Account", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(if (phone.startsWith("+91")) phone else "+91 $phone", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            val displayPhone = phone.filter { it.isDigit() }.let { if (it.length >= 10) it.takeLast(10) else it }
+                            Text("+91 $displayPhone", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         }
                         androidx.compose.material3.TextButton(
                             onClick = {
@@ -543,6 +544,7 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
                                         nav.resetTo(Screen.Conversations)
                                     }
                                     LoginResult.Rejected -> error = "Incorrect phone number or password."
+                                    is LoginResult.Unavailable -> error = "Device security store is busy or screen is locked. Please unlock your device and try again."
                                 }
                                 busy = false
                             }

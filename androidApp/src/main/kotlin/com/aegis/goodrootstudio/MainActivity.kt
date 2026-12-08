@@ -1,4 +1,4 @@
-package com.aegis.app
+package com.aegis.goodrootstudio
 
 import android.content.Context
 import android.hardware.Sensor
@@ -10,12 +10,15 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.tooling.preview.Preview
+import com.aegis.app.App
 import kotlin.math.sqrt
 
 class MainActivity : ComponentActivity(), SensorEventListener {
@@ -23,8 +26,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var sensorManager: SensorManager? = null
     private var accelerometer: Sensor? = null
     private var lastShakeTime: Long = 0L
+    private val isPausedState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Enforce FLAG_SECURE: blocks screenshots, screen recording, and Recents task previews
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
                 android.graphics.Color.TRANSPARENT,
@@ -44,12 +51,16 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
         setContent {
-            App((application as AegisApplication).graph)
+            App(
+                graph = (application as AegisApplication).graph,
+                isPaused = isPausedState.value,
+            )
         }
     }
 
     override fun onResume() {
         super.onResume()
+        isPausedState.value = false
         accelerometer?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
         }
@@ -57,6 +68,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     override fun onPause() {
         super.onPause()
+        isPausedState.value = true
         sensorManager?.unregisterListener(this)
     }
 

@@ -13,6 +13,7 @@
 -keep class com.aegis.wire.** { *; }
 
 # 2. Aegis Application & Protocol Engine
+-keep class com.aegis.goodrootstudio.** { *; }
 -keep class com.aegis.app.di.** { *; }
 -keep class com.aegis.app.protocol.** { *; }
 -keep class com.aegis.app.storage.** { *; }
@@ -42,3 +43,21 @@
 # 6. Ktor Network Client & Deserialization
 -keep class io.ktor.** { *; }
 -dontwarn io.ktor.**
+
+# 7. CameraX Libraries & Extensions
+-keep class androidx.camera.** { *; }
+-keep interface androidx.camera.** { *; }
+-dontwarn androidx.camera.**
+
+# 8. ML Kit Barcode Scanning & Google Play Services Vision
+-keep class com.google.mlkit.** { *; }
+-keep interface com.google.mlkit.** { *; }
+-keep class com.google.android.gms.vision.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_barcode.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_common.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+
+# 9. ZXing QR Code Engine
+-keep class com.google.zxing.** { *; }
+-dontwarn com.google.zxing.**

@@ -1,18 +1,29 @@
 package com.aegis.app.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.aegis.app.di.AppGraph
 import com.aegis.app.di.syncMessages
+import com.aegis.app.ui.components.AegisLogo
 import com.aegis.app.ui.navigation.Navigator
 import com.aegis.app.ui.navigation.Screen
 import com.aegis.app.ui.screens.AddContactScreen
@@ -31,10 +42,15 @@ import kotlinx.coroutines.withContext
 /**
  * The app shell: single-header, edge-to-edge screens with native back gesture support.
  *
- * [graph] is nullable only for the Compose preview; a running app always passes the process graph.
+ * [graph] is nullable only for the Process graph.
+ * [isPaused] indicates whether the host activity is paused/backgrounded, rendering a privacy cover.
  */
 @Composable
-fun AegisApp(graph: AppGraph? = null, modifier: Modifier = Modifier) {
+fun AegisApp(
+    graph: AppGraph? = null,
+    isPaused: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     LaunchedEffect(graph) {
         if (graph != null) {
             while (isActive) {
@@ -73,19 +89,41 @@ fun AegisApp(graph: AppGraph? = null, modifier: Modifier = Modifier) {
     }
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-        ) { insets ->
-            val content = Modifier.padding(insets)
-            when (screen) {
-                Screen.Onboarding -> OnboardingScreen(nav, content)
-                Screen.Register -> RegisterScreen(nav, graph, content)
-                Screen.Login -> LoginScreen(nav, graph, content)
-                Screen.Conversations -> ConversationsScreen(nav, graph, content)
-                is Screen.Chat -> ChatScreen(nav, graph, screen, content)
-                Screen.AddContact -> AddContactScreen(nav, graph, content)
-                Screen.Groups -> GroupsScreen(nav, content)
-                Screen.Settings -> SettingsScreen(nav, graph, content)
+        if (isPaused) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    AegisLogo(modifier = Modifier.size(72.dp))
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = "AEGIS",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        } else {
+            Scaffold(
+                contentWindowInsets = WindowInsets.safeDrawing,
+            ) { insets ->
+                val content = Modifier.padding(insets)
+                when (screen) {
+                    Screen.Onboarding -> OnboardingScreen(nav, content)
+                    Screen.Register -> RegisterScreen(nav, graph, content)
+                    Screen.Login -> LoginScreen(nav, graph, content)
+                    Screen.Conversations -> ConversationsScreen(nav, graph, content)
+                    is Screen.Chat -> ChatScreen(nav, graph, screen, content)
+                    Screen.AddContact -> AddContactScreen(nav, graph, content)
+                    Screen.Groups -> GroupsScreen(nav, content)
+                    Screen.Settings -> SettingsScreen(nav, graph, content)
+                }
             }
         }
     }

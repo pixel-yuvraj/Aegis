@@ -32,11 +32,11 @@ dependencies {
 }
 
 android {
-    namespace = "com.aegis.app"
+    namespace = "com.aegis.goodrootstudio"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "com.aegis.app"
+        applicationId = "com.aegis.goodrootstudio"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1

@@ -162,16 +162,22 @@ class ProtocolStore internal constructor(
     }
 
     /**
-     * Computes a deterministic, human-comparable Safety Number fingerprint string
-     * between this device's own identity key and a peer device's identity key.
+     * Computes a deterministic, symmetric, human-comparable Safety Number fingerprint string
+     * between two public identity keys.
+     *
+     * Symmetric guarantee: `computeSafetyNumber(A, B) == computeSafetyNumber(B, A)`
      */
-    fun computeSafetyNumber(address: ProtocolAddress): String? {
-        val ownIdentity = loadOwnIdentity() ?: return null
-        val peerKey = loadPeerIdentity(address) ?: return null
-        val ownPublic = ownIdentity.identityKeyPair.useThenWipe { bytes ->
-            bytes.copyOfRange(0, minOf(bytes.size, 33))
+    fun computeSafetyNumber(
+        ownPublicKey: ByteArray,
+        peerPublicKey: ByteArray,
+    ): String {
+        val (first, second) = if (compareByteArrays(ownPublicKey, peerPublicKey) <= 0) {
+            ownPublicKey to peerPublicKey
+        } else {
+            peerPublicKey to ownPublicKey
         }
-        val digest = com.aegis.app.crypto.Sha256.digest(ownPublic + peerKey)
+        val combined = first + second
+        val digest = com.aegis.app.crypto.Sha256.digest(combined)
         val digits = buildString {
             for (b in digest) {
                 val v = b.toInt() and 0xFF
@@ -179,6 +185,31 @@ class ProtocolStore internal constructor(
             }
         }.take(30)
         return digits.chunked(5).joinToString(" ")
+    }
+
+    /**
+     * Computes a deterministic, human-comparable Safety Number fingerprint string
+     * between this device's own identity key and a peer device's identity key.
+     */
+    fun computeSafetyNumber(address: ProtocolAddress, ownPublicKeyInput: ByteArray? = null): String? {
+        val peerKey = loadPeerIdentity(address) ?: return null
+        val ownPublic = ownPublicKeyInput ?: run {
+            val ownIdentity = loadOwnIdentity() ?: return null
+            ownIdentity.identityKeyPair.useThenWipe { bytes ->
+                bytes.copyOfRange(0, minOf(bytes.size, 33))
+            }
+        }
+        return computeSafetyNumber(ownPublic, peerKey)
+    }
+
+    private fun compareByteArrays(a: ByteArray, b: ByteArray): Int {
+        val minLen = minOf(a.size, b.size)
+        for (i in 0 until minLen) {
+            val ai = a[i].toInt() and 0xFF
+            val bi = b[i].toInt() and 0xFF
+            if (ai != bi) return ai - bi
+        }
+        return a.size - b.size
     }
 
     // ---------------------------------------------------------------- one-time prekeys
