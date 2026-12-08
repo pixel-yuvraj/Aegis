@@ -1,6 +1,7 @@
 package com.aegis.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -507,21 +508,37 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                                 .fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(52.dp),
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
+                            Box(modifier = Modifier.size(52.dp)) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    Text(
-                                        text = displayName.take(1).uppercase(),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) {
+                                        Text(
+                                            text = displayName.take(1).uppercase(),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                    }
                                 }
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .align(Alignment.BottomEnd)
+                                        .background(
+                                            color = androidx.compose.ui.graphics.Color(0xFF4CAF50),
+                                            shape = CircleShape,
+                                        )
+                                        .border(
+                                            width = 2.dp,
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = CircleShape,
+                                        ),
+                                )
                             }
                             Spacer(Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -763,34 +780,71 @@ fun ChatScreen(
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                Column {
-                    Text(contact?.displayName ?: screen.displayName, style = MaterialTheme.typography.headlineSmall)
+                Box(
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .size(10.dp)
+                        .background(
+                            color = androidx.compose.ui.graphics.Color(0xFF4CAF50),
+                            shape = CircleShape,
+                        )
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = contact?.displayName ?: screen.displayName,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
                     contact?.accountId?.let {
-                        Text(it, style = AegisFingerprintStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = it,
+                            style = AegisFingerprintStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
             if (contact != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconButton(
                         onClick = { showSafetyNumberDialog = true },
+                        modifier = Modifier.size(36.dp),
                     ) {
-                        Text("Verify")
+                        Icon(
+                            imageVector = AegisIcons.Shield,
+                            contentDescription = "Verify Safety Number",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
-                    OutlinedButton(
+                    IconButton(
                         onClick = {
                             val current = contact?.displayName ?: ""
                             renameInput = if (current == contact?.accountId) "" else current
                             showRenameDialog = true
                         },
+                        modifier = Modifier.size(36.dp),
                     ) {
-                        Text("Rename")
+                        Icon(
+                            imageVector = AegisIcons.Settings,
+                            contentDescription = "Rename Contact",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
-                    OutlinedButton(
+                    IconButton(
                         onClick = { showSeverDialog = true },
-                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.size(36.dp),
                     ) {
-                        Text("Sever")
+                        Icon(
+                            imageVector = AegisIcons.Warning,
+                            contentDescription = "Sever Contact",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }
@@ -816,12 +870,6 @@ fun ChatScreen(
                     ) {
                         Column(Modifier.padding(12.dp)) {
                             Text(msg.body, style = MaterialTheme.typography.bodyMedium)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                if (isOutgoing) "Sent • ${msg.state}" else "Received",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                     }
                 }
@@ -1048,10 +1096,16 @@ fun AddContactScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modifier
                 Spacer(Modifier.height(16.dp))
                 Button(
                     onClick = {
-                        val accId = targetAccountId.trim()
-                        if (accId.isBlank()) {
+                        val rawInput = targetAccountId.trim()
+                        if (rawInput.isBlank()) {
                             error = "Account ID cannot be blank."
                             return@Button
+                        }
+                        val accId = when {
+                            rawInput.startsWith("aegis:") -> rawInput
+                            rawInput.startsWith(":") -> "aegis" + rawInput
+                            rawInput.filter { it.isDigit() }.length in 10..12 -> rawInput
+                            else -> "aegis:$rawInput"
                         }
                         busy = true
                         error = null

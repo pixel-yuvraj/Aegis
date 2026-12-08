@@ -62,6 +62,10 @@ Aegis/
 ### Gradle Tasks (Windows / Cross-Platform)
 Do **not** run raw `build` or `check` tasks on Windows (they attempt to link iOS test binaries which require macOS).
 
+> [!WARNING]
+> **DO NOT BUILD RELEASE BUNDLES OR ASSEMBLE FULL APKs ON EVERY TASK**
+> Do not execute `assembleRelease`, `bundleRelease`, `assembleDebug` or full app builds after completing code edits. Run unit/integration tests (`./gradlew :shared:testAndroidHostTest` or `./gradlew :wire:jvmTest`) if needed to verify your changes, and stop there.
+
 - **Host Unit & Integration Tests (`:shared`):**
   ```bash
   ./gradlew :shared:testAndroidHostTest

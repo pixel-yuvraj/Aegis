@@ -1,0 +1,48 @@
+name: Aegis CI/CD & Server Deployment
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+        cache: 'gradle'
+
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
+
+    - name: Run Wire Tests
+      run: ./gradlew :wire:jvmTest
+
+    - name: Run Shared Host Tests
+      run: ./gradlew :shared:testAndroidHostTest
+
+    - name: Assemble Server & App Bundle
+      run: ./gradlew :server:assemble :androidApp:bundleRelease
+
+  deploy-server:
+    needs: build-and-test
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+    - name: Trigger Render / Cloud Deployment Webhook
+      if: env.DEPLOY_WEBHOOK_URL != ''
+      env:
+        DEPLOY_WEBHOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      run: |
+        curl -X POST "$DEPLOY_WEBHOOK_URL"
+    - name: Deployment Notice
+      run: echo "Server and Privacy Policy / Terms endpoints ready for auto-deployment."

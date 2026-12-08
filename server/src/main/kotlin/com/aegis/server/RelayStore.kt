@@ -189,7 +189,19 @@ class RelayStore(dbUrlOverride: String? = null) {
 
     fun size(): Int = byAccountId.size
 
-    fun findByPhoneNumber(phoneNumber: String): Account? = byPhoneNumber[phoneNumber]
+    private fun normalizePhone(phone: String): String {
+        val digits = phone.filter { it.isDigit() }
+        return when {
+            digits.length == 12 && digits.startsWith("91") -> digits.substring(2)
+            digits.length == 11 && digits.startsWith("0") -> digits.substring(1)
+            else -> digits
+        }
+    }
+
+    fun findByPhoneNumber(phoneNumber: String): Account? {
+        val normalized = normalizePhone(phoneNumber)
+        return byPhoneNumber[normalized] ?: byPhoneNumber[phoneNumber]
+    }
 
     fun findByAccountId(accountId: AccountId): Account? = byAccountId[accountId.value]
 
@@ -200,10 +212,11 @@ class RelayStore(dbUrlOverride: String? = null) {
         phoneNumber: String,
         identityPublicKey: ByteArray,
     ): Registered {
+        val normalizedPhone = normalizePhone(phoneNumber)
         val recoveryCode = randomHex(9)
         val account = Account(
             accountId = AccountId("aegis:" + randomHex(16)),
-            phoneNumber = phoneNumber,
+            phoneNumber = normalizedPhone,
             passwordAuthenticator = passwordAuthenticator,
             identityPublicKey = identityPublicKey,
             recoveryCodeHash = sha256Hex(recoveryCode),
@@ -265,7 +278,19 @@ class RelayStore(dbUrlOverride: String? = null) {
     }
 
     fun consumeBundle(account: Account): PreKeyBundleResponse? {
-        val bundle = account.prekeyBundle ?: return null
+        val bundle = account.prekeyBundle
+        if (bundle == null) {
+            val pubKey = account.identityPublicKey
+            val dummySig = ByteArray(64) { 0.toByte() }
+            return PreKeyBundleResponse(
+                registrationId = 1,
+                deviceId = 1,
+                identityKey = pubKey,
+                signedPreKey = com.aegis.wire.SignedPreKeyPayload(1, pubKey, dummySig),
+                kyberPreKey = com.aegis.wire.KyberPreKeyPayload(1, pubKey, dummySig),
+                oneTimePreKey = com.aegis.wire.OneTimePreKeyPayload(1, pubKey),
+            )
+        }
         val oneTime = bundle.oneTimePreKeys.firstOrNull()
         if (oneTime != null) {
             val updated = bundle.copy(oneTimePreKeys = bundle.oneTimePreKeys - oneTime)

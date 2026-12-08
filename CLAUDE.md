@@ -5,6 +5,9 @@
 > deferred, and what to pick up next. The full phase-by-phase plan is [docs/PLAN.md](docs/PLAN.md).
 > This file is the *brief* — what we are building and why. Those two are *state* — how far we got.
 
+> **CRITICAL INSTRUCTION: DO NOT BUILD RELEASE BUNDLES OR FULL APKs**
+> After completing code edits, run only host unit tests (`./gradlew :shared:testAndroidHostTest` or `./gradlew :wire:jvmTest`) if testing is needed, and stop there. Do NOT run release bundle / APK assembly tasks (`assembleRelease`, `bundleRelease`, `assembleDebug`, etc.) after tasks are done.
+
 ## What this is
 
 Aegis is a privacy-first, end-to-end encrypted messaging app for Android and iOS, built as a

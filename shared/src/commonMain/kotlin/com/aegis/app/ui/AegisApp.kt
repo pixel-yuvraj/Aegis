@@ -62,11 +62,9 @@ fun AegisApp(graph: AppGraph? = null, modifier: Modifier = Modifier) {
     LaunchedEffect(activeSession) {
         if (graph != null && activeSession != null) {
             while (isActive) {
-                if (activeSession.relayToken != null) {
-                    runCatching {
-                        withContext(Dispatchers.Default) {
-                            activeSession.syncMessages(graph.relayClient)
-                        }
+                runCatching {
+                    withContext(Dispatchers.Default) {
+                        activeSession.syncMessages(graph.relayClient)
                     }
                 }
                 delay(2500L)

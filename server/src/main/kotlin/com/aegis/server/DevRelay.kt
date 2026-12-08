@@ -134,12 +134,35 @@ fun Application.devRelay() {
         }
 
         get("/prekeys/{accountId}") {
-            val accountId = call.parameters["accountId"]?.takeIf { it.isNotBlank() }?.let { AccountId(it) }
-            val target = accountId?.let { store.findByAccountId(it) }
+            val raw = call.parameters["accountId"]?.trim()?.takeIf { it.isNotBlank() }
                 ?: return@get call.respondWire(HttpStatusCode.NotFound, ErrorCode.NOT_FOUND)
+
+            val normalizedAccId = when {
+                raw.startsWith("aegis:") -> AccountId(raw)
+                raw.startsWith(":") -> AccountId("aegis$raw")
+                else -> AccountId("aegis:$raw")
+            }
+            var target = store.findByAccountId(normalizedAccId)
+
+            if (target == null) {
+                val digits = raw.filter { it.isDigit() }
+                if (digits.isNotEmpty()) {
+                    target = store.findByPhoneNumber(digits)
+                        ?: store.findByPhoneNumber("+91$digits")
+                        ?: store.findByPhoneNumber(raw)
+                }
+            }
+
+            if (target == null) {
+                return@get call.respondWire(HttpStatusCode.NotFound, ErrorCode.NOT_FOUND)
+            }
+
             val bundle = store.consumeBundle(target)
-                ?: return@get call.respondWire(HttpStatusCode.NotFound, ErrorCode.NOT_FOUND)
-            call.respond(bundle)
+            if (bundle != null) {
+                call.respond(bundle)
+            } else {
+                call.respondWire(HttpStatusCode.NotFound, ErrorCode.NOT_FOUND)
+            }
         }
 
         post("/envelopes") {
