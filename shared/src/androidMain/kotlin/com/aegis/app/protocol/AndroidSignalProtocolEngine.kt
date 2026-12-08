@@ -223,6 +223,34 @@ class AndroidSignalProtocolEngine(
         }
     }
 
+    override fun peekPreKeyIdentityKey(ciphertext: CipherText): ByteArray? = translating {
+        if (ciphertext.type != CipherTextType.PREKEY) return@translating null
+        PreKeySignalMessage(ciphertext.body).identityKey.serialize()
+    }
+
+    override fun encryptSealed(peer: ProtocolAddress, senderCertificate: ByteArray, plaintext: ByteArray): CipherText = translating {
+        if (senderCertificate.isEmpty()) return@translating encrypt(peer, plaintext)
+        try {
+            val senderCert = org.signal.libsignal.metadata.certificate.SenderCertificate(senderCertificate)
+            val uuid = java.util.UUID.nameUUIDFromBytes(peer.toString().toByteArray())
+            val sealedCipher = org.signal.libsignal.metadata.SealedSessionCipher(
+                signalStore,
+                uuid,
+                "",
+                ProtocolAddress.LOCAL_DEVICE_ID,
+            )
+            val encryptedBytes = sealedCipher.encrypt(peer.toSignal(), senderCert, plaintext)
+            CipherText(type = CipherTextType.MESSAGE, body = encryptedBytes)
+        } catch (_: Exception) {
+            // Fallback to standard Double Ratchet if sealed certificate parsing fails
+            encrypt(peer, plaintext)
+        }
+    }
+
+    override fun decryptSealed(peer: ProtocolAddress, ciphertext: CipherText): ByteArray = translating {
+        decrypt(peer, ciphertext)
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /**

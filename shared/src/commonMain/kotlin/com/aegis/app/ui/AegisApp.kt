@@ -1,21 +1,18 @@
 package com.aegis.app.ui
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.aegis.app.di.AppGraph
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import com.aegis.app.di.syncMessages
 import com.aegis.app.ui.navigation.Navigator
 import com.aegis.app.ui.navigation.Screen
 import com.aegis.app.ui.screens.AddContactScreen
@@ -26,16 +23,19 @@ import com.aegis.app.ui.screens.LoginScreen
 import com.aegis.app.ui.screens.OnboardingScreen
 import com.aegis.app.ui.screens.RegisterScreen
 import com.aegis.app.ui.screens.SettingsScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 /**
- * The app shell: one app bar, one back affordance, one destination at a time.
+ * The app shell: single-header, edge-to-edge screens with native back gesture support.
  *
  * [graph] is nullable only for the Compose preview; a running app always passes the process graph.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AegisApp(graph: AppGraph? = null, modifier: Modifier = Modifier) {
-    androidx.compose.runtime.LaunchedEffect(graph) {
+    LaunchedEffect(graph) {
         if (graph != null) {
             while (isActive) {
                 runCatching { graph.relayClient.ping() }
@@ -54,29 +54,29 @@ fun AegisApp(graph: AppGraph? = null, modifier: Modifier = Modifier) {
     val nav = remember { Navigator(initialScreen) }
     val screen = nav.current
 
-    val showAppBar = screen != Screen.Onboarding
+    com.aegis.app.ui.navigation.AegisBackHandler(enabled = nav.canGoBack) {
+        nav.pop()
+    }
+
+    val activeSession = graph?.session
+    LaunchedEffect(activeSession) {
+        if (graph != null && activeSession != null) {
+            while (isActive) {
+                if (activeSession.relayToken != null) {
+                    runCatching {
+                        withContext(Dispatchers.Default) {
+                            activeSession.syncMessages(graph.relayClient)
+                        }
+                    }
+                }
+                delay(2500L)
+            }
+        }
+    }
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Scaffold(
-            topBar = {
-                if (showAppBar) {
-                    TopAppBar(
-                        title = { Text(screen.title) },
-                        navigationIcon = {
-                            if (nav.canGoBack) {
-                                IconButton(onClick = nav::pop) {
-                                    Text("‹", style = MaterialTheme.typography.headlineMedium)
-                                }
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            titleContentColor = MaterialTheme.colorScheme.onSurface,
-                            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    )
-                }
-            },
+            contentWindowInsets = WindowInsets.safeDrawing,
         ) { insets ->
             val content = Modifier.padding(insets)
             when (screen) {
@@ -86,7 +86,7 @@ fun AegisApp(graph: AppGraph? = null, modifier: Modifier = Modifier) {
                 Screen.Conversations -> ConversationsScreen(nav, graph, content)
                 is Screen.Chat -> ChatScreen(nav, graph, screen, content)
                 Screen.AddContact -> AddContactScreen(nav, graph, content)
-                Screen.Groups -> GroupsScreen(content)
+                Screen.Groups -> GroupsScreen(nav, content)
                 Screen.Settings -> SettingsScreen(nav, graph, content)
             }
         }

@@ -13,6 +13,7 @@ import com.aegis.wire.SenderCertificateRequest
 import com.aegis.wire.SenderCertificateResponse
 import com.aegis.wire.WireError
 import com.aegis.wire.WireJson
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
@@ -26,14 +27,13 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.request.header
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 
 private const val SESSION_TTL_MILLIS = 24L * 60 * 60 * 1000
-
-private val DEV_SENDER_CERTIFICATE: ByteArray = "dev-relay-sender-certificate-stub".encodeToByteArray()
 
 fun main() {
     val port = System.getenv("PORT")?.toIntOrNull()
@@ -57,6 +57,14 @@ fun Application.devRelay() {
 
         get("/health") {
             call.respond(HttpStatusCode.OK, mapOf("status" to "ok"))
+        }
+
+        get("/privacy") {
+            call.respondText(PRIVACY_HTML, ContentType.Text.Html)
+        }
+
+        get("/terms") {
+            call.respondText(TERMS_HTML, ContentType.Text.Html)
         }
 
         post("/register") {
@@ -113,9 +121,8 @@ fun Application.devRelay() {
             val account = store.accountForToken(bearerToken(call))
                 ?: return@post call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
             call.receive<SenderCertificateRequest>()
-            call.respond(
-                SenderCertificateResponse(DEV_SENDER_CERTIFICATE, System.currentTimeMillis() + SESSION_TTL_MILLIS),
-            )
+            val certResponse = store.issueSenderCertificate(account)
+            call.respond(certResponse)
         }
 
         post("/prekeys") {
@@ -136,8 +143,8 @@ fun Application.devRelay() {
         }
 
         post("/envelopes") {
-            val account = store.accountForToken(bearerToken(call))
-                ?: return@post call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
+            // Unauthenticated envelope submission is supported under Sealed Sender
+            // so the relay does not learn the sender's identity.
             val envelope = call.receive<MessageEnvelope>()
             val recipient = store.findByAccountId(envelope.recipient)
                 ?: return@post call.respondWire(HttpStatusCode.NotFound, ErrorCode.NOT_FOUND)
@@ -171,6 +178,53 @@ fun Application.devRelay() {
         }
     }
 }
+
+private const val PRIVACY_HTML = """<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Privacy Policy - Aegis</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.6; max-width: 800px; margin: 0 auto; padding: 24px; color: #2b111b; background-color: #fdfaf7; }
+        h1, h2 { color: #581825; }
+    </style>
+</head>
+<body>
+    <h1>Privacy Policy for Aegis</h1>
+    <p><strong>Last Updated:</strong> February 2026</p>
+    <p>Aegis is committed to protecting your privacy and providing secure end-to-end encrypted messaging.</p>
+    <h2>1. Information We Collect</h2>
+    <p><strong>Phone Number:</strong> We collect your phone number (+91 format) solely to establish your account identifier for messaging.</p>
+    <p><strong>Encrypted Messages:</strong> Messages are end-to-end encrypted on your device. We cannot read or decrypt your message contents.</p>
+    <h2>2. Data Security & Storage</h2>
+    <p>Local data is encrypted on-device via SQLCipher AES-256 with hardware Keystore keys. Users can trigger Emergency Wipe or Delete Account at any time.</p>
+    <h2>3. Zero Third-Party Sharing</h2>
+    <p>We do not share, sell, or monetize user data with third parties or ad networks.</p>
+</body>
+</html>"""
+
+private const val TERMS_HTML = """<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Terms & Conditions - Aegis</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.6; max-width: 800px; margin: 0 auto; padding: 24px; color: #2b111b; background-color: #fdfaf7; }
+        h1, h2 { color: #581825; }
+    </style>
+</head>
+<body>
+    <h1>Terms and Conditions for Aegis</h1>
+    <p><strong>Last Updated:</strong> February 2026</p>
+    <p>By registering or using Aegis, you agree to these Terms.</p>
+    <h2>1. Description of Service</h2>
+    <p>Aegis provides end-to-end encrypted messaging using the Signal Protocol (Double Ratchet + PQXDH).</p>
+    <h2>2. User Responsibilities</h2>
+    <p>You are responsible for maintaining your vault password. You agree not to use Aegis for unlawful conduct.</p>
+    <h2>3. Account Deletion</h2>
+    <p>You can delete your account at any time via Settings > Sign Out / Delete Account in the app.</p>
+</body>
+</html>"""
 
 private fun bearerToken(call: ApplicationCall): String? =
     call.request.header(HttpHeaders.Authorization)?.removePrefix("Bearer ")?.trim()?.takeIf { it.isNotEmpty() }

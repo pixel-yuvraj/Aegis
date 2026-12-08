@@ -1,24 +1,34 @@
 package com.aegis.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,42 +46,38 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.aegis.app.core.systemClock
-import com.aegis.app.crypto.secureRandomBytes
+import androidx.compose.ui.unit.sp
+import com.aegis.app.di.AddContactOutcome
 import com.aegis.app.di.AppGraph
-import com.aegis.app.protocol.ProtocolAddress
-import com.aegis.app.storage.MessageState
+import com.aegis.app.di.addOrUpdateContact
+import com.aegis.app.di.renameContact
+import com.aegis.app.di.sendMessage
+import com.aegis.app.di.severContact
+import com.aegis.app.di.syncMessages
 import com.aegis.app.storage.db.Contact
 import com.aegis.app.storage.db.Conversation
 import com.aegis.app.storage.db.Message
+import com.aegis.app.protocol.ProtocolAddress
+import com.aegis.app.ui.components.AegisIcons
 import com.aegis.app.ui.components.AegisLogo
 import com.aegis.app.ui.navigation.Navigator
 import com.aegis.app.ui.navigation.Screen
 import com.aegis.app.ui.theme.AegisFingerprintStyle
-import com.aegis.wire.AccountId
-import com.aegis.wire.MessageEnvelope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private fun randomId(): String {
-    val bytes = secureRandomBytes(16)
-    val hex = "0123456789abcdef"
-    return buildString(32) {
-        for (b in bytes) {
-            val v = b.toInt() and 0xFF
-            append(hex[v shr 4])
-            append(hex[v and 0x0F])
-        }
-    }
-}
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun ScreenScaffold(
     headline: String,
-    body: String,
+    body: String? = null,
+    nav: Navigator? = null,
+    actions: @Composable RowScope.() -> Unit = {},
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit = {},
 ) {
@@ -78,16 +85,52 @@ private fun ScreenScaffold(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 32.dp),
+            .padding(horizontal = 16.dp, vertical = 20.dp),
     ) {
-        Text(headline, style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(28.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f, fill = false),
+            ) {
+                if (nav?.canGoBack == true) {
+                    IconButton(
+                        onClick = nav::pop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                shape = CircleShape,
+                            ),
+                    ) {
+                        Icon(
+                            imageVector = AegisIcons.ChevronLeft,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                }
+                Text(headline, style = MaterialTheme.typography.headlineLarge)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                actions()
+            }
+        }
+        if (!body.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
         content()
     }
 }
@@ -95,30 +138,81 @@ private fun ScreenScaffold(
 @Composable
 fun OnboardingScreen(nav: Navigator, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.fillMaxSize().padding(32.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        AegisLogo(modifier = Modifier.width(128.dp).height(128.dp))
-        Spacer(Modifier.height(20.dp))
-        Text("Aegis", style = MaterialTheme.typography.displaySmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Private messaging for people who need it.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(44.dp))
-        Button(
-            onClick = { nav.push(Screen.Register) },
+        Spacer(Modifier.height(32.dp))
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.weight(1f),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                modifier = Modifier.size(96.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    AegisLogo(modifier = Modifier.size(56.dp))
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = "Aegis",
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Private messaging for people who need it.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        Column(
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Create account") }
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(
-            onClick = { nav.push(Screen.Login) },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("I already have an account") }
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Button(
+                onClick = { nav.push(Screen.Register) },
+                shape = RoundedCornerShape(100.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+                Text(
+                    text = "Create account",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            OutlinedButton(
+                onClick = { nav.push(Screen.Login) },
+                shape = RoundedCornerShape(100.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+                Text(
+                    text = "I already have an account",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
     }
 }
 
@@ -131,7 +225,7 @@ data class ConversationItem(
 @Composable
 fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modifier = Modifier) {
     if (graph == null || graph.session == null) {
-        ScreenScaffold("Conversations", "Session is locked.", modifier) {
+        ScreenScaffold("Conversations", "Session is locked.", nav, modifier = modifier) {
             Button(onClick = { nav.resetTo(Screen.Login) }) { Text("Go to Unlock") }
         }
         return
@@ -140,6 +234,7 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
     val session = graph.session!!
     var conversationItems by remember { mutableStateOf(emptyList<ConversationItem>()) }
     var syncStatus by remember { mutableStateOf<String?>(null) }
+    val syncVersion by session.syncVersion.collectAsState()
     val scope = rememberCoroutineScope()
 
     fun loadData() {
@@ -152,143 +247,319 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
         conversationItems = items
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(syncVersion) {
         loadData()
-        while (true) {
-            val token = session.relayToken
-            if (token != null) {
-                runCatching {
-                    val envelopes = graph.relayClient.fetchEnvelopes(token)
-                    if (envelopes.isNotEmpty()) {
-                        val contacts = session.store.database.contactQueries.selectAll().executeAsList()
-                        val clock = systemClock()
-                        for (env in envelopes) {
-                            for (c in contacts) {
-                                val address = ProtocolAddress(c.accountId, 1)
-                                try {
-                                    val decrypted = session.engine.decrypt(address, env.ciphertext)
-                                    val text = decrypted.decodeToString()
-                                    val conv = session.store.database.conversationQueries.selectByContact(c.id).executeAsOneOrNull()
-                                    if (conv != null) {
-                                        session.store.database.messageQueries.insert(
-                                            id = env.envelopeId,
-                                            conversationId = conv.id,
-                                            body = text,
-                                            outgoing = false,
-                                            sentAt = clock.nowMillis(),
-                                            receivedAt = clock.nowMillis(),
-                                            state = MessageState.DELIVERED,
-                                        )
-                                    }
-                                    break
-                                } catch (_: Throwable) {
-                                    // Ciphertext not for this contact session
-                                }
-                            }
-                        }
-                        loadData()
-                    }
-                }
-            }
-            delay(4000)
-        }
     }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 20.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Conversations", style = MaterialTheme.typography.headlineMedium)
-            IconButton(onClick = {
-                graph.signOut()
-                nav.resetTo(Screen.Onboarding)
-            }) {
-                Text("Lock", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "End-to-end encrypted chats over Double Ratchet + PQXDH.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(16.dp))
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { nav.push(Screen.AddContact) },
-                modifier = Modifier.weight(1f),
-            ) { Text("Add Contact") }
-            OutlinedButton(
-                onClick = {
-                    scope.launch(Dispatchers.Default) {
-                        syncStatus = "Syncing…"
-                        loadData()
-                        syncStatus = null
-                    }
-                },
-            ) { Text(syncStatus ?: "Refresh") }
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        if (conversationItems.isEmpty()) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+        // Header & Primary Controls
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("No conversations yet", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Conversations",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    IconButton(
+                        onClick = { nav.push(Screen.Settings) },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                shape = CircleShape,
+                            ),
+                    ) {
+                        Icon(
+                            imageVector = AegisIcons.Settings,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            graph.signOut()
+                            nav.resetTo(Screen.Onboarding)
+                        },
+                        shape = RoundedCornerShape(100.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            imageVector = AegisIcons.Lock,
+                            contentDescription = "Lock",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Lock",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            // Subtle Encryption Trust Status
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = RoundedCornerShape(100.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            imageVector = AegisIcons.ShieldLock,
+                            contentDescription = "Encrypted",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "End-to-End Encrypted (PQXDH)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            // Quick Action Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = { nav.push(Screen.AddContact) },
+                    shape = RoundedCornerShape(100.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier.weight(1.4f).height(48.dp),
+                ) {
+                    Icon(
+                        imageVector = AegisIcons.PersonAdd,
+                        contentDescription = "Add Contact",
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        "Tap 'Add Contact' above to exchange Signal Protocol prekeys and start a secure chat.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
+                        text = "Add Contact",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            syncStatus = "Syncing…"
+                            runCatching {
+                                withContext(Dispatchers.Default) {
+                                    session.syncMessages(graph.relayClient)
+                                }
+                            }
+                            loadData()
+                            syncStatus = null
+                        }
+                    },
+                    shape = RoundedCornerShape(100.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                    Icon(
+                        imageVector = AegisIcons.Refresh,
+                        contentDescription = "Refresh",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = syncStatus ?: "Refresh",
+                        style = MaterialTheme.typography.labelLarge,
                     )
                 }
             }
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        if (conversationItems.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                        modifier = Modifier.size(64.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            Icon(
+                                imageVector = AegisIcons.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        text = "No Conversations Yet",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Tap 'Add Contact' above to exchange Signal Protocol prekeys and start a private end-to-end encrypted conversation.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    Button(
+                        onClick = { nav.push(Screen.AddContact) },
+                        shape = RoundedCornerShape(100.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Text(
+                            text = "Start First Chat",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 items(conversationItems) { item ->
+                    val displayName = item.contact?.displayName ?: item.conversation.contactId
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
                             .clickable {
                                 nav.push(
                                     Screen.Chat(
                                         conversationId = item.conversation.id,
-                                        displayName = item.contact?.displayName ?: "Unknown",
-                                    ),
+                                        displayName = displayName,
+                                    )
                                 )
                             },
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                     ) {
-                        Column(Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                        Row(
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(52.dp),
                             ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    Text(
+                                        text = displayName.take(1).uppercase(),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = displayName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (item.lastMessage != null) "Encrypted" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Spacer(Modifier.height(4.dp))
                                 Text(
-                                    item.contact?.displayName ?: "Contact",
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text(
-                                    item.contact?.accountId ?: "",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = item.lastMessage?.body ?: "No messages yet — tap to chat",
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 )
                             }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                item.lastMessage?.body ?: "No messages yet",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                            Spacer(Modifier.width(12.dp))
+                            Icon(
+                                imageVector = AegisIcons.ShieldLock,
+                                contentDescription = "Encrypted Chat",
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
@@ -299,47 +570,147 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
 }
 
 @Composable
-fun ChatScreen(nav: Navigator, graph: AppGraph? = null, screen: Screen.Chat, modifier: Modifier = Modifier) {
+fun ChatScreen(
+    nav: Navigator,
+    graph: AppGraph?,
+    screen: Screen.Chat,
+    modifier: Modifier = Modifier,
+) {
     if (graph == null || graph.session == null) {
-        ScreenScaffold(screen.displayName, "Session locked.", modifier)
+        ScreenScaffold("Chat", "Session is not active.", nav, modifier = modifier)
         return
     }
 
     val session = graph.session!!
     var messages by remember { mutableStateOf(emptyList<Message>()) }
+    var contact by remember { mutableStateOf<Contact?>(null) }
     var inputText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val syncVersion by session.syncVersion.collectAsState()
     val scope = rememberCoroutineScope()
 
-    val conv = remember(screen.conversationId) {
-        session.store.database.conversationQueries.selectById(screen.conversationId).executeAsOneOrNull()
-    }
-    val contact = remember(conv) {
-        conv?.let { session.store.database.contactQueries.selectById(it.contactId).executeAsOneOrNull() }
-    }
-
     fun loadMessages() {
+        val conv = session.store.database.conversationQueries.selectById(screen.conversationId).executeAsOneOrNull()
+        contact = conv?.let { session.store.database.contactQueries.selectById(it.contactId).executeAsOneOrNull() }
         messages = session.store.database.messageQueries.selectByConversation(screen.conversationId).executeAsList()
     }
 
-    LaunchedEffect(screen.conversationId) {
+    LaunchedEffect(screen.conversationId, syncVersion) {
         loadMessages()
-        while (true) {
-            delay(2000)
-            loadMessages()
-        }
     }
 
     var showSeverDialog by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showSafetyNumberDialog by remember { mutableStateOf(false) }
+    var renameInput by remember { mutableStateOf("") }
+
+    if (showSafetyNumberDialog && contact != null) {
+        val activeContact = contact!!
+        val peerAddress = ProtocolAddress(activeContact.accountId, ProtocolAddress.LOCAL_DEVICE_ID)
+        val safetyNumber = remember(activeContact.accountId) {
+            session.store.protocol.computeSafetyNumber(peerAddress) ?: "00000 00000 00000 00000 00000 00000"
+        }
+        var isVerified by remember(activeContact.accountId) {
+            mutableStateOf(session.store.protocol.peerIdentityVerifiedAt(peerAddress) != null)
+        }
+
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showSafetyNumberDialog = false },
+            title = { Text("Safety Number Verification") },
+            text = {
+                Column {
+                    Text(
+                        "Compare this 30-digit safety number with ${activeContact.displayName ?: activeContact.accountId}'s device to verify end-to-end encryption:",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(4.dp),
+                    ) {
+                        Text(
+                            text = safetyNumber,
+                            style = AegisFingerprintStyle,
+                            modifier = Modifier.padding(12.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = if (isVerified) "Status: Verified ✓" else "Status: Unverified",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isVerified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        session.store.protocol.markPeerIdentityVerified(peerAddress)
+                        isVerified = true
+                        showSafetyNumberDialog = false
+                    },
+                ) {
+                    Text(if (isVerified) "Verified" else "Mark as Verified")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showSafetyNumberDialog = false }) {
+                    Text("Close")
+                }
+            },
+        )
+    }
+
+    if (showRenameDialog && contact != null) {
+        val activeContact = contact!!
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("Contact Name") },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    label = { Text("Display Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = renameInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            scope.launch {
+                                withContext(Dispatchers.Default) {
+                                    session.renameContact(activeContact.id, trimmed)
+                                }
+                                showRenameDialog = false
+                            }
+                        }
+                    },
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showRenameDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 
     if (showSeverDialog && contact != null) {
+        val activeContact = contact!!
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showSeverDialog = false },
             title = { Text("Sever Contact?", color = MaterialTheme.colorScheme.error) },
             text = {
                 Text(
-                    "Severing '${screen.displayName}' will permanently delete all Double Ratchet session keys " +
+                    "Severing '${activeContact.displayName ?: screen.displayName}' will permanently delete all Double Ratchet session keys " +
                         "and message history for this contact on your device.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -347,13 +718,11 @@ fun ChatScreen(nav: Navigator, graph: AppGraph? = null, screen: Screen.Chat, mod
             confirmButton = {
                 Button(
                     onClick = {
-                        scope.launch(Dispatchers.Default) {
+                        scope.launch {
                             try {
-                                val peerAddress = ProtocolAddress(contact.accountId, 1)
-                                session.store.protocol.deleteSessionsForName(contact.accountId)
-                                session.store.database.messageQueries.deleteByConversation(screen.conversationId)
-                                session.store.database.conversationQueries.delete(screen.conversationId)
-                                session.store.database.contactQueries.delete(contact.id)
+                                withContext(Dispatchers.Default) {
+                                    session.severContact(activeContact.id, screen.conversationId)
+                                }
                                 showSeverDialog = false
                                 nav.resetTo(Screen.Conversations)
                             } catch (_: Throwable) {
@@ -370,29 +739,59 @@ fun ChatScreen(nav: Navigator, graph: AppGraph? = null, screen: Screen.Chat, mod
                 OutlinedButton(onClick = { showSeverDialog = false }) {
                     Text("Cancel")
                 }
-            }
+            },
         )
     }
 
     Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
-
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(screen.displayName, style = MaterialTheme.typography.headlineSmall)
-                contact?.accountId?.let {
-                    Text(it, style = AegisFingerprintStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                IconButton(
+                    onClick = nav::pop,
+                    modifier = Modifier.size(36.dp).padding(end = 4.dp),
+                ) {
+                    Icon(
+                        imageVector = AegisIcons.Back,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Column {
+                    Text(contact?.displayName ?: screen.displayName, style = MaterialTheme.typography.headlineSmall)
+                    contact?.accountId?.let {
+                        Text(it, style = AegisFingerprintStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             if (contact != null) {
-                OutlinedButton(
-                    onClick = { showSeverDialog = true },
-                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) {
-                    Text("Sever")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = { showSafetyNumberDialog = true },
+                    ) {
+                        Text("Verify")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val current = contact?.displayName ?: ""
+                            renameInput = if (current == contact?.accountId) "" else current
+                            showRenameDialog = true
+                        },
+                    ) {
+                        Text("Rename")
+                    }
+                    OutlinedButton(
+                        onClick = { showSeverDialog = true },
+                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) {
+                        Text("Sever")
+                    }
                 }
             }
         }
@@ -454,36 +853,11 @@ fun ChatScreen(nav: Navigator, graph: AppGraph? = null, screen: Screen.Chat, mod
                     if (text.isBlank() || contact == null) return@Button
                     busy = true
                     error = null
-                    scope.launch(Dispatchers.Default) {
+                    scope.launch {
                         try {
-                            val clock = systemClock()
-                            val peerAddress = ProtocolAddress(contact.accountId, 1)
-
-                            val cipherText = session.engine.encrypt(peerAddress, text.encodeToByteArray())
-
-                            val msgId = randomId()
-                            val envelope = MessageEnvelope(
-                                recipient = AccountId(contact.accountId),
-                                recipientDeviceId = 1,
-                                ciphertext = cipherText,
-                                envelopeId = msgId,
-                            )
-
-                            val token = session.relayToken
-                            if (token != null) {
-                                graph.relayClient.sendEnvelope(token, envelope)
+                            withContext(Dispatchers.Default) {
+                                session.sendMessage(graph.relayClient, screen.conversationId, text)
                             }
-
-                            session.store.database.messageQueries.insert(
-                                id = msgId,
-                                conversationId = screen.conversationId,
-                                body = text,
-                                outgoing = true,
-                                sentAt = clock.nowMillis(),
-                                receivedAt = clock.nowMillis(),
-                                state = MessageState.SENT,
-                            )
-
                             inputText = ""
                             loadMessages()
                         } catch (t: Throwable) {
@@ -504,7 +878,7 @@ fun ChatScreen(nav: Navigator, graph: AppGraph? = null, screen: Screen.Chat, mod
 @Composable
 fun AddContactScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modifier = Modifier) {
     if (graph == null || graph.session == null) {
-        ScreenScaffold("Add contact", "Session is not active.", modifier)
+        ScreenScaffold("Add Contact", "Session is not active.", nav, modifier = modifier)
         return
     }
 
@@ -514,17 +888,25 @@ fun AddContactScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modifier
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showScanner by remember { mutableStateOf(false) }
+    var showCopyNotice by remember { mutableStateOf(false) }
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
     val ownAccount = remember {
         session.store.database.accountQueries.select().executeAsOneOrNull()
     }
     val ownIdText = ownAccount?.accountId ?: "aegis:unregistered"
+    val ownQrText = if (ownAccount != null) "aegis:id:${ownAccount.accountId}" else ownIdText
 
     if (showScanner) {
         com.aegis.app.ui.components.QrScannerDialog(
             onScanResult = { scannedValue ->
-                targetAccountId = scannedValue
+                val parsed = if (scannedValue.startsWith("aegis:id:")) {
+                    scannedValue.removePrefix("aegis:id:")
+                } else {
+                    scannedValue
+                }
+                targetAccountId = parsed
                 showScanner = false
             },
             onDismiss = { showScanner = false }
@@ -532,131 +914,186 @@ fun AddContactScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modifier
     }
 
     ScreenScaffold(
-        headline = "Add contact",
-        body = "Scan a contact's QR code or enter their Account ID to perform a Signal Protocol prekey handshake.",
+        headline = "Add Contact",
+        body = "Exchange Account IDs or scan QR codes to start an end-to-end encrypted chat.",
+        nav = nav,
         modifier = modifier,
     ) {
-        Text("Your Account ID QR Code", style = MaterialTheme.typography.labelMedium)
-        Spacer(Modifier.height(8.dp))
-
+        // Own Account QR & ID Section Card
         Card(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+            shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         ) {
             Column(
-                modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                modifier = Modifier.padding(20.dp).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val qrBitmap = com.aegis.app.ui.components.rememberQrCodePainter(ownIdText)
+                Text("Your Account ID QR Code", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(12.dp))
+
+                val qrBitmap = com.aegis.app.ui.components.rememberQrCodePainter(ownQrText)
                 if (qrBitmap != null) {
-                    androidx.compose.foundation.Image(
-                        bitmap = qrBitmap,
-                        contentDescription = "Your Account QR Code",
-                        modifier = Modifier.width(180.dp).height(180.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.padding(4.dp),
+                    ) {
+                        androidx.compose.foundation.Image(
+                            bitmap = qrBitmap,
+                            contentDescription = "Your Account QR Code",
+                            modifier = Modifier.width(180.dp).height(180.dp).padding(8.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
                 }
-                Text(ownIdText, style = AegisFingerprintStyle, textAlign = TextAlign.Center)
+
+                // Account ID with Copy Icon Button
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        ownIdText,
+                        style = AegisFingerprintStyle,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(ownIdText))
+                            showCopyNotice = true
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = AegisIcons.Copy,
+                            contentDescription = "Copy Account ID",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                if (showCopyNotice) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Copied Account ID to clipboard!",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
         OutlinedButton(
             onClick = { showScanner = true },
-            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(100.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            modifier = Modifier.fillMaxWidth().height(48.dp),
         ) {
-            Text("📷 Scan Contact QR Code")
+            Icon(
+                imageVector = AegisIcons.Camera,
+                contentDescription = "Scan QR Code",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("Scan Contact QR Code", style = MaterialTheme.typography.labelLarge)
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
 
-        OutlinedTextField(
-            value = targetAccountId,
-            onValueChange = { targetAccountId = it },
-            label = { Text("Contact Account ID (e.g. aegis:...)") },
-            singleLine = true,
+        Card(
             modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = displayName,
-            onValueChange = { displayName = it },
-            label = { Text("Display Name (optional)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        error?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it, color = MaterialTheme.colorScheme.error)
-        }
-
-        Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = {
-                val accId = targetAccountId.trim()
-                if (accId.isBlank()) {
-                    error = "Account ID cannot be blank."
-                    return@Button
-                }
-                busy = true
-                error = null
-                scope.launch(Dispatchers.Default) {
-                    try {
-                        val bundle = graph.relayClient.fetchPreKeys(AccountId(accId))
-                        val peerAddress = ProtocolAddress(accId, 1)
-
-                        session.engine.openSession(peerAddress, bundle)
-
-                        val clock = systemClock()
-                        val lookup = session.store.contactLookup(accId)
-
-                        val existingContact = session.store.database.contactQueries.selectByLookup(lookup).executeAsOneOrNull()
-                        val contactId = existingContact?.id ?: randomId()
-                        val finalDisplayName = displayName.trim().ifBlank { accId }
-
-                        if (existingContact == null) {
-                            session.store.database.contactQueries.insert(
-                                id = contactId,
-                                lookup = lookup,
-                                accountId = accId,
-                                displayName = finalDisplayName,
-                                addedAt = clock.nowMillis(),
-                            )
-                        }
-
-                        val existingConv = session.store.database.conversationQueries.selectByContact(contactId).executeAsOneOrNull()
-                        val convId = existingConv?.id ?: randomId()
-                        if (existingConv == null) {
-                            session.store.database.conversationQueries.insert(
-                                id = convId,
-                                contactId = contactId,
-                                shieldMode = true,
-                                createdAt = clock.nowMillis(),
-                            )
-                        }
-
-                        nav.push(Screen.Chat(conversationId = convId, displayName = finalDisplayName))
-                    } catch (t: Throwable) {
-                        error = "Failed to add contact: ${t.message ?: "Prekey fetch error"}"
-                    } finally {
-                        busy = false
-                    }
-                }
-            },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         ) {
-            Text(if (busy) "Fetching PreKeys & Handshaking…" else "Add Contact")
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text("Enter Contact Details", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = targetAccountId,
+                    onValueChange = { targetAccountId = it },
+                    label = { Text("Contact Account ID (e.g. aegis:...)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = displayName,
+                    onValueChange = { displayName = it },
+                    label = { Text("Display Name (optional)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                error?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        val accId = targetAccountId.trim()
+                        if (accId.isBlank()) {
+                            error = "Account ID cannot be blank."
+                            return@Button
+                        }
+                        busy = true
+                        error = null
+                        scope.launch {
+                            val outcome = withContext(Dispatchers.Default) {
+                                session.addOrUpdateContact(graph.relayClient, accId, displayName)
+                            }
+                            busy = false
+                            when (outcome) {
+                                is AddContactOutcome.Ready -> {
+                                    nav.push(Screen.Chat(conversationId = outcome.conversationId, displayName = outcome.displayName))
+                                }
+                                is AddContactOutcome.Error -> {
+                                    error = outcome.message
+                                }
+                            }
+                        }
+                    },
+                    enabled = !busy,
+                    shape = RoundedCornerShape(100.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) {
+                    Text(
+                        if (busy) "Fetching PreKeys & Handshaking…" else "Add Contact",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-fun GroupsScreen(modifier: Modifier = Modifier) {
+fun GroupsScreen(nav: Navigator? = null, modifier: Modifier = Modifier) {
     ScreenScaffold(
         headline = "Groups",
         body = "Group messaging is not yet available.",
+        nav = nav,
         modifier = modifier,
     ) {
         Card(
@@ -678,10 +1115,14 @@ fun GroupsScreen(modifier: Modifier = Modifier) {
 
 @Composable
 fun SettingsScreen(nav: Navigator? = null, graph: AppGraph? = null, modifier: Modifier = Modifier) {
-    var shieldModeEnabled by remember { mutableStateOf(true) }
+    val shieldModeManager = graph?.shieldModeManager
+    val torStatus by (shieldModeManager?.torStatus ?: remember { kotlinx.coroutines.flow.MutableStateFlow(com.aegis.app.net.TorStatus.CONNECTED) }).collectAsState()
+    var shieldModeEnabled by remember { mutableStateOf(shieldModeManager?.globalShieldMode ?: true) }
     var showWipeDialog by remember { mutableStateOf(false) }
     var countdownSeconds by remember { androidx.compose.runtime.mutableIntStateOf(10) }
     val scope = rememberCoroutineScope()
+
+    val activeGreen = androidx.compose.ui.graphics.Color(0xFF10B981)
 
     if (showWipeDialog && graph != null && nav != null) {
         LaunchedEffect(Unit) {
@@ -698,132 +1139,334 @@ fun SettingsScreen(nav: Navigator? = null, graph: AppGraph? = null, modifier: Mo
                 showWipeDialog = false
                 countdownSeconds = 10
             },
-            title = { Text("⚠️ EMERGENCY WIPE", color = MaterialTheme.colorScheme.error) },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            icon = {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.size(52.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Icon(
+                            imageVector = AegisIcons.Warning,
+                            contentDescription = "Warning",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                }
+            },
+            title = {
+                Text(
+                    text = "Emergency Vault Wipe",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
             text = {
-                Column {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
-                        "Destroying all hardware Keystore keys and local database files. " +
-                            "This action is IRREVERSIBLE.",
+                        text = "This action will permanently destroy all hardware-backed Keystore keys and erase all local database files. This operation is strictly irreversible.",
                         style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "Automatic wipe in $countdownSeconds seconds…",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
                     )
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Automatic wipe in ${countdownSeconds}s",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        scope.launch(Dispatchers.Default) {
-                            graph.triggerEmergencyWipe()
-                            nav.resetTo(Screen.Onboarding)
-                        }
-                    },
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Wipe Now")
+                    Button(
+                        onClick = {
+                            scope.launch(Dispatchers.Default) {
+                                graph.triggerEmergencyWipe()
+                                nav.resetTo(Screen.Onboarding)
+                            }
+                        },
+                        shape = RoundedCornerShape(100.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Text("EXECUTE WIPE NOW", style = MaterialTheme.typography.labelLarge)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            showWipeDialog = false
+                            countdownSeconds = 10
+                        },
+                        shape = RoundedCornerShape(100.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Text("Cancel", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = {
-                        showWipeDialog = false
-                        countdownSeconds = 10
-                    },
-                ) {
-                    Text("Cancel")
-                }
-            },
+            dismissButton = null,
         )
     }
 
-    ScreenScaffold(
-        headline = "Settings",
-        body = "Configure Shield Mode anonymity, Tor onion routing circuits, and emergency duress controls.",
-        modifier = modifier,
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 20.dp),
     ) {
+        if (nav?.canGoBack == true) {
+            IconButton(
+                onClick = nav::pop,
+                modifier = Modifier
+                    .size(40.dp)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        shape = CircleShape,
+                    ),
+            ) {
+                Icon(
+                    imageVector = AegisIcons.ChevronLeft,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+
+        Text(
+            text = "Settings",
+            style = MaterialTheme.typography.headlineLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Configure Shield Mode anonymity, Tor onion routing circuits, and emergency duress controls.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(24.dp))
+
+        // Shield Mode & Routing Card
         Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            ),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(20.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Shield Mode", style = MaterialTheme.typography.titleMedium)
+                    Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text(
+                            text = "Shield Mode",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Default-on Tor Onion Routing for all registration, key exchange, and message traffic.",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "Default-on Tor Onion Routing for all registration, key exchange, and message traffic.",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Switch(
                         checked = shieldModeEnabled,
-                        onCheckedChange = { shieldModeEnabled = it },
+                        onCheckedChange = {
+                            shieldModeEnabled = it
+                            shieldModeManager?.globalShieldMode = it
+                        },
                     )
                 }
 
-                Spacer(Modifier.height(16.dp))
-
-                Text("Tor Circuit Status", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (shieldModeEnabled) "Active • SOCKS5 Proxy 127.0.0.1:9050" else "Standby (Direct Circuit)",
-                    style = AegisFingerprintStyle,
-                    color = if (shieldModeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                 )
 
-                Spacer(Modifier.height(16.dp))
+                // Tor Circuit Status
+                Text(
+                    text = "Tor Circuit Status",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(8.dp))
+                val port = shieldModeManager?.socksPort() ?: 9050
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f, fill = false),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (shieldModeEnabled && torStatus == com.aegis.app.net.TorStatus.CONNECTED) {
+                                    activeGreen
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                },
+                                modifier = Modifier.size(8.dp),
+                            ) {}
+                            Text(
+                                text = if (shieldModeEnabled && torStatus == com.aegis.app.net.TorStatus.CONNECTED) {
+                                    "Active ($torStatus)"
+                                } else {
+                                    "Standby ($torStatus)"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (shieldModeEnabled && torStatus == com.aegis.app.net.TorStatus.CONNECTED) {
+                                    activeGreen
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
 
-                Text("Push Notification Silencing", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            text = "SOCKS5 127.0.0.1:$port",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                )
+
+                // Push Notification Silencing
+                Text(
+                    text = "Push Notification Silencing",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Zero-Content Silent Pings enabled. Push notifications carry no text, sender ID, or timestamps to prevent metadata leaks.",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Zero-Content Silent Pings enabled. Push notifications carry no text, sender ID, or timestamps to prevent metadata leaks.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(20.dp))
 
-        if (graph != null && nav != null) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Text("Emergency Kill Switch", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Immediately destroy hardware Keystore aliases and purge all database files off this device.",
-                        style = MaterialTheme.typography.bodySmall,
+        // Account Sign Out Button
+        Button(
+            onClick = {
+                graph?.signOut()
+                nav?.resetTo(Screen.Login)
+            },
+            shape = RoundedCornerShape(100.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+        ) {
+            Text("Sign Out", style = MaterialTheme.typography.labelLarge)
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        // Emergency Kill Switch Card
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = AegisIcons.Warning,
+                        contentDescription = "Warning",
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(20.dp),
                     )
-                    Spacer(Modifier.height(16.dp))
-                    Button(
-                        onClick = {
-                            countdownSeconds = 10
-                            showWipeDialog = true
-                        },
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Trigger Emergency Wipe")
-                    }
+                    Text(
+                        text = "Emergency Kill Switch",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Immediately destroy hardware Keystore aliases and purge all database files off this device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Spacer(Modifier.height(20.dp))
+                Button(
+                    onClick = {
+                        countdownSeconds = 10
+                        showWipeDialog = true
+                    },
+                    shape = RoundedCornerShape(100.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                    Text(
+                        text = "Trigger Emergency Wipe",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
         }

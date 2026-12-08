@@ -1,5 +1,7 @@
 package com.aegis.app.net
 
+import kotlinx.coroutines.flow.StateFlow
+
 /**
  * Phase 3 Shield Mode Policy & Zero-Content Push Silencing Manager.
  *
@@ -7,6 +9,11 @@ package com.aegis.app.net
  * and background circuit polling for Shield-mode conversations.
  */
 class ShieldModeManager(private val torProvider: TorProvider) {
+
+    /**
+     * Observable Tor connection status flow.
+     */
+    val torStatus: StateFlow<TorStatus> get() = torProvider.state
 
     /**
      * Whether Shield Mode (default-on onion transport) is enabled.

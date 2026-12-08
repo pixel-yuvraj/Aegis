@@ -127,6 +127,8 @@ class SqlCipherDriverFactory(
             // turn them on. Without this the ON DELETE CASCADE clauses in conversation and message
             // are inert, and severing a contact would leave its messages behind.
             sqlite.rawExecSQL("PRAGMA foreign_keys = ON;")
+            // Ensure SQLCipher locks and zeroes page memory buffers in RAM for device seizure defense.
+            sqlite.rawExecSQL("PRAGMA cipher_memory_security = ON;")
         }
     }
 

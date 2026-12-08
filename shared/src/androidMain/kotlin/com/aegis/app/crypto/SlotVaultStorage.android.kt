@@ -34,11 +34,14 @@ import java.nio.file.StandardCopyOption
  * so the previous password still works; it cannot produce a state where neither password works,
  * because the new file is fully durable before the rename begins.
  */
-internal class FileSlotVaultStorage(directoryPath: String) : SlotVaultStorage {
+internal class FileSlotVaultStorage(
+    directoryPath: String,
+    fileName: String = "slots.bin",
+) : SlotVaultStorage {
 
     private val directory = File(directoryPath)
-    private val file = File(directory, FILE_NAME)
-    private val temp = File(directory, "$FILE_NAME.tmp")
+    private val file = File(directory, fileName)
+    private val temp = File(directory, "$fileName.tmp")
 
     override fun read(): ByteArray? =
         try {
@@ -65,19 +68,10 @@ internal class FileSlotVaultStorage(directoryPath: String) : SlotVaultStorage {
     }
 
     override fun delete() {
-        // Overwriting before unlinking is deliberately not attempted. On flash it does not erase
-        // anything — the controller writes the zeros to a different physical block and leaves the
-        // original readable — so it would buy nothing but the appearance of a guarantee. The
-        // guarantee comes from destroying the Keystore alias, which makes any surviving copy of
-        // this file undecryptable.
         file.delete()
         temp.delete()
     }
-
-    private companion object {
-        const val FILE_NAME = "slots.bin"
-    }
 }
 
-actual fun fileSlotVaultStorage(directoryPath: String): SlotVaultStorage =
-    FileSlotVaultStorage(directoryPath)
+actual fun fileSlotVaultStorage(directoryPath: String, name: String): SlotVaultStorage =
+    FileSlotVaultStorage(directoryPath, name)

@@ -138,6 +138,8 @@ private class TestBindings(val relay: RelayClient) : PlatformBindings {
 }
 
 private object TestTorProvider : com.aegis.app.net.TorProvider {
+    override val state: kotlinx.coroutines.flow.StateFlow<com.aegis.app.net.TorStatus> =
+        kotlinx.coroutines.flow.MutableStateFlow(com.aegis.app.net.TorStatus.CONNECTED)
     override fun isConnected(): Boolean = true
     override suspend fun startTor(): Boolean = true
     override suspend fun stopTor() {}
@@ -175,7 +177,7 @@ private class MockMessagingRelay : RelayClient {
         )
     }
 
-    override suspend fun sendEnvelope(token: String, envelope: MessageEnvelope) {
+    override suspend fun sendEnvelope(token: String?, envelope: MessageEnvelope) {
         pendingEnvelopes.getOrPut(envelope.recipient.value) { mutableListOf() }.add(envelope)
     }
 

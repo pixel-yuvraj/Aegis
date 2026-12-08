@@ -36,6 +36,9 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
     override fun slotVaultStorage(): SlotVaultStorage =
         fileSlotVaultStorage(appContext.noBackupFilesDir.absolutePath)
 
+    override fun slotVaultStorage(name: String): SlotVaultStorage =
+        fileSlotVaultStorage(appContext.noBackupFilesDir.absolutePath, name)
+
     override fun driverFactory(name: String): DriverFactory = SqlCipherDriverFactory(appContext, name)
 
     override fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine =

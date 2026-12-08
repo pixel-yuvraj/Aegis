@@ -36,6 +36,8 @@ import io.ktor.serialization.kotlinx.json.json
  */
 class KtorRelayClient(
     private val baseUrl: String,
+    private val torProvider: TorProvider? = null,
+    private val requireTor: Boolean = false,
     private val client: HttpClient = HttpClient {
         install(ContentNegotiation) { json(WireJson) }
         install(HttpTimeout) {
@@ -47,6 +49,7 @@ class KtorRelayClient(
 ) : RelayClient {
 
     override suspend fun ping(): Boolean = runCatching {
+        checkTorRequirement()
         val response = client.get("$baseUrl/health")
         response.status.value in 200..299
     }.getOrDefault(false)
@@ -70,7 +73,7 @@ class KtorRelayClient(
     override suspend fun fetchPreKeys(accountId: AccountId): PreKeyBundleResponse =
         request("GET", "/prekeys/${accountId.value}")
 
-    override suspend fun sendEnvelope(token: String, envelope: MessageEnvelope) {
+    override suspend fun sendEnvelope(token: String?, envelope: MessageEnvelope) {
         request<Unit>("POST", "/envelopes", body = envelope, token = token)
     }
 
@@ -85,12 +88,19 @@ class KtorRelayClient(
         request<Unit>("DELETE", "/account", token = token)
     }
 
+    private fun checkTorRequirement() {
+        if (requireTor && (torProvider == null || !torProvider.isConnected())) {
+            throw RelayException(ErrorCode.SERVER_ERROR, null)
+        }
+    }
+
     private suspend inline fun <reified T> request(
         method: String,
         path: String,
         body: Any? = null,
         token: String? = null,
     ): T {
+        checkTorRequirement()
         val response = when (method) {
             "GET" -> client.get("$baseUrl$path") { authorize(token) }
             "POST" -> client.post("$baseUrl$path") {

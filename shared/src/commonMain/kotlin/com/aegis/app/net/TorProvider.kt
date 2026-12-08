@@ -1,12 +1,27 @@
 package com.aegis.app.net
 
+import kotlinx.coroutines.flow.StateFlow
+
 /**
- * Interface abstraction for Tor Onion Service transport and circuit lifecycle (Phase 2 & Phase 3).
+ * Status of the Tor Onion Service connection lifecycle.
+ */
+enum class TorStatus {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+    FAILED,
+}
+
+/**
+ * Interface abstraction for Tor Onion Service transport and circuit lifecycle.
  *
  * Defines the contract for initiating Tor control connections, starting onion routing circuits,
  * and querying Tor connection readiness across Android and iOS platforms.
  */
 interface TorProvider {
+    /** Reactive state flow representing current Tor connection status. */
+    val state: StateFlow<TorStatus>
+
     /** Whether the Tor daemon is running and connected to the Onion network. */
     fun isConnected(): Boolean
 

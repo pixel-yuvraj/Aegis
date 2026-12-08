@@ -41,6 +41,8 @@ class IosPlatformBindings(
 
     override fun slotVaultStorage(): SlotVaultStorage = fileSlotVaultStorage(storageDir)
 
+    override fun slotVaultStorage(name: String): SlotVaultStorage = fileSlotVaultStorage(storageDir, name)
+
     override fun driverFactory(name: String): DriverFactory = NativeDriverFactory()
 
     override fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine =

@@ -1,21 +1,44 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Aegis Production ProGuard & R8 Optimization Rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line numbers and source file attributes for Play Console crash symbolication
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# 1. Aegis Wire Module DTOs & kotlinx.serialization
+-keepclassmembers class * {
+    @kotlinx.serialization.Serializable *;
+    @kotlinx.serialization.SerialName *;
+}
+-keep class com.aegis.wire.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# 2. Aegis Application & Protocol Engine
+-keep class com.aegis.app.di.** { *; }
+-keep class com.aegis.app.protocol.** { *; }
+-keep class com.aegis.app.storage.** { *; }
+-keep class app.cash.sqldelight.** { *; }
+
+# 3. libsignal JNI Native Bindings
+-keep class org.signal.libsignal.** { *; }
+-keepclassmembers class org.signal.libsignal.** {
+    native <methods>;
+    *;
+}
+
+# 4. Argon2kt Password KDF JNI
+-keep class com.lambdapioneer.argon2kt.** { *; }
+-keepclassmembers class com.lambdapioneer.argon2kt.** {
+    native <methods>;
+    *;
+}
+
+# 5. SQLCipher Database Encryption JNI
+-keep class net.zetetic.database.sqlcipher.** { *; }
+-keepclassmembers class net.zetetic.database.sqlcipher.** {
+    native <methods>;
+    *;
+}
+
+# 6. Ktor Network Client & Deserialization
+-keep class io.ktor.** { *; }
+-dontwarn io.ktor.**

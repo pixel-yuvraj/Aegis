@@ -31,7 +31,13 @@ class SlotVault(
     private val keyVault: KeyVault,
     private val argon2id: Argon2id,
     private val aead: Aead,
+    val keystoreAliasPrefix: String = "aegis.ks",
 ) {
+
+    fun aliasFor(slot: SlotId): String = when (slot) {
+        SlotId.REAL -> "$keystoreAliasPrefix.real"
+        SlotId.DECOY -> "$keystoreAliasPrefix.decoy"
+    }
 
     /** Whether both slots have been provisioned. */
     fun isProvisioned(): Boolean = readRecords() != null
@@ -66,7 +72,7 @@ class SlotVault(
         val records = mutableMapOf<SlotId, SlotRecord>()
         try {
             for (slot in SlotId.all) {
-                keyVault.ensureKey(slot.keystoreAlias)
+                keyVault.ensureKey(aliasFor(slot))
                 val password = if (slot == SlotId.REAL) realPassword else duressPassword
                 val databaseKey = DatabaseKey.generate()
                 keys[slot] = databaseKey
@@ -106,7 +112,7 @@ class SlotVault(
         val record = readRecords()?.get(slot) ?: return null
         return deriveKek(password, record.salt, record.params).useThenWipe { kek ->
             val outer = keyVault.unwrap(
-                alias = slot.keystoreAlias,
+                alias = aliasFor(slot),
                 sealed = record.wrappedKey,
                 aad = SlotRecordCodec.associatedData(
                     slot, record.params, record.salt, SlotRecordCodec.LAYER_HARDWARE,
@@ -159,7 +165,7 @@ class SlotVault(
      * anyone, including the user, including with the correct password.
      */
     fun destroySlotKey(slot: SlotId) {
-        keyVault.destroyKey(slot.keystoreAlias)
+        keyVault.destroyKey(aliasFor(slot))
     }
 
     private fun seal(
@@ -181,7 +187,7 @@ class SlotVault(
                 )
                 inner.useThenWipe {
                     keyVault.wrap(
-                        alias = slot.keystoreAlias,
+                        alias = aliasFor(slot),
                         plaintext = it,
                         aad = SlotRecordCodec.associatedData(
                             slot, params, salt, SlotRecordCodec.LAYER_HARDWARE,

@@ -121,7 +121,7 @@ private class IosSlotVaultStorage(private val filePath: String) : SlotVaultStora
     }
 }
 
-actual fun fileSlotVaultStorage(directoryPath: String): SlotVaultStorage {
-    val path = if (directoryPath.endsWith("/")) "${directoryPath}slots.bin" else "$directoryPath/slots.bin"
+actual fun fileSlotVaultStorage(directoryPath: String, name: String): SlotVaultStorage {
+    val path = if (directoryPath.endsWith("/")) "$directoryPath$name" else "$directoryPath/$name"
     return IosSlotVaultStorage(path)
 }

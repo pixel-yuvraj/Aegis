@@ -26,4 +26,4 @@ interface SlotVaultStorage {
 }
 
 /** File-backed storage under [directoryPath], typically the app's private data directory. */
-expect fun fileSlotVaultStorage(directoryPath: String): SlotVaultStorage
+expect fun fileSlotVaultStorage(directoryPath: String, name: String = "slots.bin"): SlotVaultStorage

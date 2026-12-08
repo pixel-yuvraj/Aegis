@@ -1,6 +1,7 @@
 package com.aegis.app.protocol
 
 import com.aegis.app.core.Clock
+import com.aegis.app.crypto.useThenWipe
 import com.aegis.app.storage.BlindIndex
 import com.aegis.app.storage.ProtocolRecord
 import com.aegis.app.storage.db.AegisDatabase
@@ -158,6 +159,26 @@ class ProtocolStore internal constructor(
             verifiedAt = clock.nowMillis(),
             addressLookup = addressIndex.of(address.key),
         )
+    }
+
+    /**
+     * Computes a deterministic, human-comparable Safety Number fingerprint string
+     * between this device's own identity key and a peer device's identity key.
+     */
+    fun computeSafetyNumber(address: ProtocolAddress): String? {
+        val ownIdentity = loadOwnIdentity() ?: return null
+        val peerKey = loadPeerIdentity(address) ?: return null
+        val ownPublic = ownIdentity.identityKeyPair.useThenWipe { bytes ->
+            bytes.copyOfRange(0, minOf(bytes.size, 33))
+        }
+        val digest = com.aegis.app.crypto.Sha256.digest(ownPublic + peerKey)
+        val digits = buildString {
+            for (b in digest) {
+                val v = b.toInt() and 0xFF
+                append((v % 10).toString())
+            }
+        }.take(30)
+        return digits.chunked(5).joinToString(" ")
     }
 
     // ---------------------------------------------------------------- one-time prekeys
@@ -321,6 +342,52 @@ class ProtocolStore internal constructor(
 
     fun deleteSessionsForName(name: String) {
         db.protocolSessionQueries.deleteByName(nameIndex.of(name))
+    }
+
+    /**
+     * Atomically moves a staged session and peer identity (created while decrypting an initial
+     * prekey message from a previously unknown sender) to [targetAddress] and removes the staging
+     * records.
+     *
+     * Throws [ProtocolFailure.UntrustedIdentity] if [targetAddress] already holds a different peer
+     * identity key, preventing a staged handshake from silently replacing a known peer's key.
+     */
+    fun promoteStagingSession(stagingAddress: ProtocolAddress, targetAddress: ProtocolAddress) {
+        val stagingAddrLookup = addressIndex.of(stagingAddress.key)
+        val stagingNameLookup = nameIndex.of(stagingAddress.name)
+        val targetAddrLookup = addressIndex.of(targetAddress.key)
+        val targetNameLookup = nameIndex.of(targetAddress.name)
+        db.transaction {
+            val identity = db.peerIdentityQueries.selectByAddress(stagingAddrLookup)
+                .executeAsOneOrNull()
+            if (identity != null) {
+                val existing = db.peerIdentityQueries.selectByAddress(targetAddrLookup)
+                    .executeAsOneOrNull()
+                if (existing != null && !existing.bytes.contentEquals(identity.bytes)) {
+                    throw ProtocolFailure.UntrustedIdentity()
+                }
+                if (existing == null) {
+                    db.peerIdentityQueries.insert(
+                        addressLookup = targetAddrLookup,
+                        nameLookup = targetNameLookup,
+                        identityKey = identity,
+                        firstSeenAt = clock.nowMillis(),
+                    )
+                }
+                db.peerIdentityQueries.deleteByName(stagingNameLookup)
+            }
+            val sessionRecord = db.protocolSessionQueries.selectByAddress(stagingAddrLookup)
+                .executeAsOneOrNull()
+            if (sessionRecord != null) {
+                db.protocolSessionQueries.upsert(
+                    addressLookup = targetAddrLookup,
+                    nameLookup = targetNameLookup,
+                    deviceId = targetAddress.deviceId.toLong(),
+                    record = sessionRecord,
+                )
+                db.protocolSessionQueries.deleteByAddress(stagingAddrLookup)
+            }
+        }
     }
 
     // ---------------------------------------------------------------- sender keys

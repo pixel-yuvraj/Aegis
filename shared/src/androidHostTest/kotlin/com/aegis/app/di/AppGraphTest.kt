@@ -219,7 +219,7 @@ private class FakeBindings : PlatformBindings {
 
     val keyVault = FakeKeyVault()
     val argon2id = FakeArgon2id()
-    val storage = InMemorySlotVaultStorage()
+    private val storages = mutableMapOf<String, InMemorySlotVaultStorage>()
 
     var keyVaultsCreated = 0
         private set
@@ -237,7 +237,10 @@ private class FakeBindings : PlatformBindings {
 
     override fun aead(): Aead = JceAesGcm()
 
-    override fun slotVaultStorage(): SlotVaultStorage = storage.also { storagesCreated++ }
+    override fun slotVaultStorage(): SlotVaultStorage = slotVaultStorage("slots.bin")
+
+    override fun slotVaultStorage(name: String): SlotVaultStorage =
+        storages.getOrPut(name) { InMemorySlotVaultStorage().also { storagesCreated++ } }
 
     override fun driverFactory(name: String): DriverFactory {
         driverFactoriesCreated++
@@ -257,6 +260,8 @@ private class FakeBindings : PlatformBindings {
 }
 
 private object FakeTorProvider : com.aegis.app.net.TorProvider {
+    override val state: kotlinx.coroutines.flow.StateFlow<com.aegis.app.net.TorStatus> =
+        kotlinx.coroutines.flow.MutableStateFlow(com.aegis.app.net.TorStatus.CONNECTED)
     override fun isConnected(): Boolean = true
     override suspend fun startTor(): Boolean = true
     override suspend fun stopTor() {}
@@ -275,7 +280,7 @@ private object FakeRelayClient : RelayClient {
     override suspend fun senderCertificate(token: String): SenderCertificateResponse = unused()
     override suspend fun publishPreKeys(token: String, bundle: PreKeyBundleUpload) = unused()
     override suspend fun fetchPreKeys(accountId: AccountId): PreKeyBundleResponse = unused()
-    override suspend fun sendEnvelope(token: String, envelope: MessageEnvelope) = unused()
+    override suspend fun sendEnvelope(token: String?, envelope: MessageEnvelope) = unused()
     override suspend fun fetchEnvelopes(token: String): List<MessageEnvelope> = unused()
     override suspend fun ackEnvelope(token: String, envelopeId: String) = unused()
     override suspend fun deleteAccount(token: String) = unused()

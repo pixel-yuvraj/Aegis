@@ -72,7 +72,7 @@ class RegistrationFlowTest {
     fun `register refuses a second local account`() {
         runBlocking {
             assertIs<RegistrationResult.Registered>(graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000000"))
-            val second = graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000001")
+            val second = graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000000")
             assertIs<RegistrationResult.AlreadyProvisioned>(second)
             assertEquals(1, bindings.relay.registered.size)
         }
@@ -139,6 +139,22 @@ class RegistrationFlowTest {
         }
     }
 
+    @Test
+    fun `login provisions new local vault when logging in from new device after app data wipe`() {
+        runBlocking {
+            assertIs<RegistrationResult.Registered>(graph.register(REAL_PASSWORD, DURESS_PASSWORD, "+919000000000"))
+            graph.signOut()
+
+            bindings.storages["slots_919000000000.bin"]?.delete()
+
+            val result = graph.login("+919000000000", REAL_PASSWORD)
+            val opened = assertIs<LoginResult.Opened>(result)
+            assertNotNull(graph.session)
+            assertEquals("token-1", opened.relayToken)
+            assertEquals("+919000000000", graph.session!!.store.database.accountQueries.select().executeAsOne().phoneNumber)
+        }
+    }
+
     private companion object {
         val REAL_PASSWORD = "correct horse battery staple".toCharArray()
         val DURESS_PASSWORD = "a plausible second password".toCharArray()
@@ -148,11 +164,13 @@ class RegistrationFlowTest {
 private class FlowBindings : PlatformBindings {
     val relay = RecordingRelayClient()
     private val factory = HostDriverFactory()
+    val storages = mutableMapOf<String, SlotVaultStorage>()
 
     override fun keyVault(): KeyVault = FakeKeyVault()
     override fun argon2id(): Argon2id = FakeArgon2id()
     override fun aead(): Aead = JceAesGcm()
-    override fun slotVaultStorage(): SlotVaultStorage = InMemorySlotVaultStorage()
+    override fun slotVaultStorage(): SlotVaultStorage = slotVaultStorage("slots.bin")
+    override fun slotVaultStorage(name: String): SlotVaultStorage = storages.getOrPut(name) { InMemorySlotVaultStorage() }
     override fun driverFactory(name: String): DriverFactory = factory
     override fun signalProtocolEngine(store: ProtocolStore): SignalProtocolEngine = WorkingEngine
     override fun relayClient(): RelayClient = relay
@@ -160,6 +178,8 @@ private class FlowBindings : PlatformBindings {
 }
 
 private object FlowTorProvider : com.aegis.app.net.TorProvider {
+    override val state: kotlinx.coroutines.flow.StateFlow<com.aegis.app.net.TorStatus> =
+        kotlinx.coroutines.flow.MutableStateFlow(com.aegis.app.net.TorStatus.CONNECTED)
     override fun isConnected(): Boolean = true
     override suspend fun startTor(): Boolean = true
     override suspend fun stopTor() {}
@@ -195,7 +215,7 @@ private class RecordingRelayClient : RelayClient {
     override suspend fun senderCertificate(token: String): SenderCertificateResponse = error("unused")
     override suspend fun publishPreKeys(token: String, bundle: PreKeyBundleUpload) { published += bundle }
     override suspend fun fetchPreKeys(accountId: AccountId): PreKeyBundleResponse = error("unused")
-    override suspend fun sendEnvelope(token: String, envelope: MessageEnvelope) = error("unused")
+    override suspend fun sendEnvelope(token: String?, envelope: MessageEnvelope) = error("unused")
     override suspend fun fetchEnvelopes(token: String): List<MessageEnvelope> = error("unused")
     override suspend fun ackEnvelope(token: String, envelopeId: String) = error("unused")
     override suspend fun deleteAccount(token: String) = error("unused")

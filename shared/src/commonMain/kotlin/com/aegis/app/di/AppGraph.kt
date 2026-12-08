@@ -16,6 +16,11 @@ import com.aegis.app.storage.AegisStore
 import com.aegis.wire.AccountId
 import com.aegis.wire.LoginRequest
 import com.aegis.wire.RegistrationRequest
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * The object graph (decision D6).
@@ -41,6 +46,30 @@ import com.aegis.wire.RegistrationRequest
  */
 class AppGraph(private val bindings: PlatformBindings) {
 
+    private var lastRegisteredPhone: String? = null
+
+    fun getLastPhoneNumber(): String? {
+        if (lastRegisteredPhone != null) return lastRegisteredPhone
+        val saved = runCatching { bindings.slotVaultStorage("last_phone.txt").read()?.decodeToString()?.trim() }.getOrNull()
+        if (!saved.isNullOrEmpty()) {
+            lastRegisteredPhone = saved
+        }
+        return lastRegisteredPhone
+    }
+
+    fun saveLastPhoneNumber(phone: String) {
+        val trimmed = phone.trim()
+        if (trimmed.isNotEmpty()) {
+            lastRegisteredPhone = trimmed
+            runCatching { bindings.slotVaultStorage("last_phone.txt").write(trimmed.encodeToByteArray()) }
+        }
+    }
+
+    fun clearLastPhoneNumber() {
+        lastRegisteredPhone = null
+        runCatching { bindings.slotVaultStorage("last_phone.txt").delete() }
+    }
+
     val keyVault: KeyVault by lazy { bindings.keyVault() }
 
     val argon2id: Argon2id by lazy { bindings.argon2id() }
@@ -59,6 +88,14 @@ class AppGraph(private val bindings: PlatformBindings) {
     /** Login. The only intended caller of `SlotVault.unlockSlot`; see its KDoc for why. */
     val slotResolver: SlotResolver by lazy { SlotResolver(slotVault) }
 
+    /** The Tor Provider for onion service circuit management. */
+    val torProvider: com.aegis.app.net.TorProvider by lazy { bindings.torProvider() }
+
+    /** Shield Mode Policy and zero-content push manager. */
+    val shieldModeManager: com.aegis.app.net.ShieldModeManager by lazy {
+        com.aegis.app.net.ShieldModeManager(torProvider)
+    }
+
     /** The relay client, for registration, login and messaging. */
     val relayClient: RelayClient by lazy { bindings.relayClient() }
 
@@ -69,34 +106,45 @@ class AppGraph(private val bindings: PlatformBindings) {
     var session: Session? = null
         private set
 
-    /** Whether this device has an account at all. False before registration, true after. */
-    fun isProvisioned(): Boolean = slotVault.isProvisioned()
+    fun phoneStorageKey(phoneNumber: String): String {
+        val digits = phoneNumber.filter { it.isDigit() }
+        return if (digits.isNotEmpty()) digits else "default"
+    }
 
-    /**
-     * Opens the database for a resolved slot and becomes the current [session].
-     *
-     * **Takes ownership of `opened.databaseKey` and closes it**, including if opening the database
-     * throws. That transfer is the point: [SlotResolver] hands the caller a live root key, and the
-     * root key should stop existing as soon as the subkeys derived from it are in place. A caller
-     * that kept it would widen the window in which a memory dump yields everything rather than one
-     * database's subkeys.
-     *
-     * Any previous session is closed first, so two databases are never open at once.
-     *
-     * **This does not fire the kill switch for [SlotId.DECOY].** A duress unlock must trigger a
-     * silent, uncancellable wipe, and that is phase 5's work with its own tests; wiring it in here
-     * now would mean a login path that looks complete and silently is not. Until then, callers read
-     * [Session.slot] and the duress consequence is unimplemented — not implemented-and-hidden.
-     */
-    fun signIn(opened: UnlockOutcome.Opened): Session {
+    fun slotVaultFor(phoneNumber: String): SlotVault {
+        val key = phoneStorageKey(phoneNumber)
+        val name = if (key == "default") "slots.bin" else "slots_$key.bin"
+        val aliasPrefix = if (key == "default") "aegis.ks" else "aegis.ks.$key"
+        return SlotVault(
+            storage = bindings.slotVaultStorage(name),
+            keyVault = keyVault,
+            argon2id = argon2id,
+            aead = aead,
+            keystoreAliasPrefix = aliasPrefix,
+        )
+    }
+
+    fun hasAccounts(): Boolean {
+        if (slotVault.isProvisioned()) return true
+        val defaultVault = slotVaultFor("")
+        if (defaultVault.isProvisioned()) return true
+        return false
+    }
+
+    /** Whether this device has an account at all or for [phoneNumber]. */
+    fun isProvisioned(phoneNumber: String = ""): Boolean {
+        if (phoneNumber.isBlank()) return hasAccounts()
+        return slotVaultFor(phoneNumber).isProvisioned()
+    }
+
+    fun signIn(
+        opened: UnlockOutcome.Opened,
+        dbName: String = com.aegis.app.storage.DriverFactory.DATABASE_NAME,
+    ): Session {
         signOut()
-        val dbName = if (opened.slot == SlotId.DECOY) "aegis.decoy.db" else com.aegis.app.storage.DriverFactory.DATABASE_NAME
         val store = opened.databaseKey.use { key ->
             AegisStore.open(key, bindings.driverFactory(dbName))
         }
-        // The engine is session-scoped: it wraps this store's protocol tables and holds no key of
-        // its own. If building it throws, close the store rather than leak an open database that no
-        // Session holds — the same ownership discipline applied to the database key just above.
         val engine = try {
             bindings.signalProtocolEngine(store.protocol)
         } catch (t: Throwable) {
@@ -133,11 +181,14 @@ class AppGraph(private val bindings: PlatformBindings) {
      *
      * Callers must run this off the main thread (Argon2id + the relay round-trip).
      */
-    private fun rollbackProvisioning() {
+    private fun rollbackProvisioning(phoneNumber: String = "") {
         signOut()
-        runCatching { bindings.slotVaultStorage().delete() }
-        runCatching { keyVault.destroyKey(SlotId.REAL.keystoreAlias) }
-        runCatching { keyVault.destroyKey(SlotId.DECOY.keystoreAlias) }
+        val key = phoneStorageKey(phoneNumber)
+        val name = if (key == "default") "slots.bin" else "slots_$key.bin"
+        val aliasPrefix = if (key == "default") "aegis.ks" else "aegis.ks.$key"
+        runCatching { bindings.slotVaultStorage(name).delete() }
+        runCatching { keyVault.destroyKey("$aliasPrefix.real") }
+        runCatching { keyVault.destroyKey("$aliasPrefix.decoy") }
     }
 
     /**
@@ -151,31 +202,39 @@ class AppGraph(private val bindings: PlatformBindings) {
         phoneNumber: String,
         oneTimePreKeyCount: Int = 20,
     ): RegistrationResult {
+        val trimmedPhone = phoneNumber.trim()
+        val vault = slotVaultFor(trimmedPhone)
+
+        if (vault.isProvisioned()) {
+            return RegistrationResult.AlreadyProvisioned
+        }
+
         // Ping relay first to ensure network connection is warm and reachable
         runCatching { relayClient.ping() }
 
         val provisioned = try {
-            slotVault.provision(realPassword, duressPassword)
+            vault.provision(realPassword, duressPassword)
         } catch (e: IllegalStateException) {
             return RegistrationResult.AlreadyProvisioned
         } catch (e: IllegalArgumentException) {
-            // Real and duress passwords equal — the scheme would be silently disabled.
             return RegistrationResult.InvalidInput
         }
 
-        // Seed the decoy database so it presents realistic activity when opened under duress
+        val key = phoneStorageKey(trimmedPhone)
+        val decoyDbName = if (key == "default") "aegis.decoy.db" else "aegis_decoy_$key.db"
         runCatching {
-            val decoyStore = AegisStore.open(provisioned.decoy, bindings.driverFactory("aegis.decoy.db"))
+            val decoyStore = AegisStore.open(provisioned.decoy, bindings.driverFactory(decoyDbName))
             decoyStore.use { store ->
                 com.aegis.app.duress.DecoySeeder.seed(store)
             }
         }
         provisioned.decoy.close()
 
+        val dbName = if (key == "default") com.aegis.app.storage.DriverFactory.DATABASE_NAME else "aegis_$key.db"
         val session = try {
-            signIn(UnlockOutcome.Opened(SlotId.REAL, provisioned.real))
+            signIn(UnlockOutcome.Opened(SlotId.REAL, provisioned.real), dbName = dbName)
         } catch (t: Throwable) {
-            rollbackProvisioning()
+            rollbackProvisioning(trimmedPhone)
             return RegistrationResult.Failed
         }
 
@@ -183,36 +242,37 @@ class AppGraph(private val bindings: PlatformBindings) {
             session.engine.createIdentity()
             session.engine.generatePreKeys(oneTimePreKeyCount)
         } catch (t: Throwable) {
-            rollbackProvisioning()
+            rollbackProvisioning(trimmedPhone)
             return RegistrationResult.Failed
         }
 
         val registration = try {
             relayClient.register(
                 RegistrationRequest(
-                    passwordAuthenticator = PasswordAuthenticator.derive(phoneNumber, realPassword),
-                    phoneNumber = phoneNumber.trim(),
+                    passwordAuthenticator = PasswordAuthenticator.derive(trimmedPhone, realPassword),
+                    phoneNumber = trimmedPhone,
                     identityPublicKey = bundle.identityKey,
                 ),
             )
         } catch (t: Throwable) {
-            rollbackProvisioning()
+            rollbackProvisioning(trimmedPhone)
             return RegistrationResult.Failed
         }
 
         try {
             relayClient.publishPreKeys(registration.sessionToken, bundle)
         } catch (t: Throwable) {
-            rollbackProvisioning()
+            rollbackProvisioning(trimmedPhone)
             return RegistrationResult.Failed
         }
 
         session.relayToken = registration.sessionToken
         session.store.database.accountQueries.upsert(
             accountId = registration.accountId.value,
-            phoneNumber = phoneNumber.trim(),
+            phoneNumber = trimmedPhone,
             registeredAt = com.aegis.app.core.systemClock().nowMillis(),
         )
+        saveLastPhoneNumber(trimmedPhone)
 
         return RegistrationResult.Registered(registration.accountId, registration.recoveryCode)
     }
@@ -222,34 +282,118 @@ class AppGraph(private val bindings: PlatformBindings) {
      * session token.
      */
     suspend fun login(phoneNumber: String, password: CharArray): LoginResult {
-        val unlock = slotResolver.unlock(password)
-        if (unlock !is UnlockOutcome.Opened) return LoginResult.Rejected
+        val targetPhone = phoneNumber.trim().ifEmpty { getLastPhoneNumber() ?: "" }
+        var vault = slotVaultFor(targetPhone)
+        var key = phoneStorageKey(targetPhone)
 
-        // Phase 5 Duress Trigger: If unlocked slot is DECOY, trigger silent local kill switch on the real vault
-        if (unlock.slot == SlotId.DECOY) {
-            killSwitch.executeSilentDuressWipe()
+        if (!vault.isProvisioned()) {
+            val defaultVault = slotVaultFor("")
+            if (defaultVault.isProvisioned()) {
+                vault = defaultVault
+                key = "default"
+            } else if (targetPhone.isNotEmpty()) {
+                // Device does not have local vault for this phone number yet (e.g. app data wiped or new device).
+                // Attempt remote authentication against the relay server.
+                val loginResp = try {
+                    relayClient.login(LoginRequest(targetPhone, PasswordAuthenticator.derive(targetPhone, password)))
+                } catch (t: Throwable) {
+                    return LoginResult.Rejected
+                }
+
+                // Remote credentials verified! Provision local vault for this account on this device.
+                val duressPass = (password.concatToString() + "_decoy").toCharArray()
+                val provisioned = try {
+                    vault.provision(password, duressPass)
+                } catch (t: Throwable) {
+                    return LoginResult.Rejected
+                }
+
+                val dbName = if (key == "default") com.aegis.app.storage.DriverFactory.DATABASE_NAME else "aegis_$key.db"
+                val session = try {
+                    signIn(UnlockOutcome.Opened(SlotId.REAL, provisioned.real), dbName = dbName)
+                } catch (t: Throwable) {
+                    rollbackProvisioning(targetPhone)
+                    return LoginResult.Rejected
+                }
+
+                session.relayToken = loginResp.sessionToken
+                session.store.database.accountQueries.upsert(
+                    accountId = loginResp.accountId.value,
+                    phoneNumber = targetPhone,
+                    registeredAt = com.aegis.app.core.systemClock().nowMillis(),
+                )
+
+                runCatching {
+                    if (!session.engine.isRegistered()) {
+                        session.engine.createIdentity()
+                    }
+                    val bundle = session.engine.generatePreKeys(20)
+                    relayClient.publishPreKeys(loginResp.sessionToken, bundle)
+                }
+
+                lastRegisteredPhone = targetPhone
+                return LoginResult.Opened(session, loginResp.sessionToken)
+            } else {
+                return LoginResult.Rejected
+            }
         }
 
-        val session = signIn(unlock)
+        val resolver = SlotResolver(vault)
+        val unlock = resolver.unlock(password)
+        if (unlock !is UnlockOutcome.Opened) return LoginResult.Rejected
+
+        if (unlock.slot == SlotId.DECOY) {
+            val aliasPrefix = if (key == "default") "aegis.ks" else "aegis.ks.$key"
+            keyVault.destroyKey("$aliasPrefix.real")
+        }
+
+        val dbName = if (unlock.slot == SlotId.DECOY) {
+            if (key == "default") "aegis.decoy.db" else "aegis_decoy_$key.db"
+        } else {
+            if (key == "default") com.aegis.app.storage.DriverFactory.DATABASE_NAME else "aegis_$key.db"
+        }
+
+        val session = signIn(unlock, dbName = dbName)
+        if (!session.isDecoy && !session.engine.isRegistered()) {
+            runCatching {
+                session.engine.createIdentity()
+                val bundle = session.engine.generatePreKeys(20)
+                session.relayToken?.let { token ->
+                    relayClient.publishPreKeys(token, bundle)
+                }
+            }
+        }
+        if (session.isDecoy) {
+            return LoginResult.Opened(session, null)
+        }
+
         val storedAccount = session.store.database.accountQueries.select().executeAsOneOrNull()
-        val phone = phoneNumber.trim().ifEmpty {
+        val phone = targetPhone.ifEmpty {
             storedAccount?.phoneNumber?.trim()?.takeIf { it.isNotEmpty() } ?: ""
         }
 
         if (storedAccount != null && storedAccount.phoneNumber.trim().isNotEmpty()) {
-            if (phone.isNotEmpty() && storedAccount.phoneNumber.trim() != phone) {
+            if (targetPhone.isNotEmpty() && storedAccount.phoneNumber.trim() != targetPhone) {
                 signOut()
                 return LoginResult.Rejected
             }
         }
 
-        val token = try {
+        val loginResp = try {
             relayClient.login(LoginRequest(phone, PasswordAuthenticator.derive(phone, password)))
-                .sessionToken
         } catch (t: Throwable) {
             null
         }
+        val token = loginResp?.sessionToken
         session.relayToken = token
+        if (loginResp != null && storedAccount == null) {
+            session.store.database.accountQueries.upsert(
+                accountId = loginResp.accountId.value,
+                phoneNumber = phone,
+                registeredAt = com.aegis.app.core.systemClock().nowMillis(),
+            )
+        }
+        saveLastPhoneNumber(phone)
         return LoginResult.Opened(session, token)
     }
 
@@ -303,6 +447,24 @@ class Session internal constructor(
     val engine: SignalProtocolEngine,
     var relayToken: String? = null,
 ) : AutoCloseable {
+
+    /** Serialises all Signal Protocol / store mutations for this account. */
+    internal val protocolMutex: Mutex = Mutex()
+
+    /** Serialises relay envelope fetch/ack cycles so concurrent UI refreshes cannot race. */
+    internal val syncMutex: Mutex = Mutex()
+
+    /** Staged unknown-sender handshakes waiting on relay identity verification after a transient error. */
+    internal val pendingVerifications: MutableMap<String, PendingPreKeyVerification> = mutableMapOf()
+
+    private val _syncVersion = MutableStateFlow(0L)
+
+    /** Increments whenever contacts, conversations, or messages change in [store]. */
+    val syncVersion: StateFlow<Long> = _syncVersion.asStateFlow()
+
+    internal fun notifyChanged() {
+        _syncVersion.update { it + 1 }
+    }
 
     /** True when this session is the decoy account a duress password opens. */
     val isDecoy: Boolean get() = slot == SlotId.DECOY

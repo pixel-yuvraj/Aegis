@@ -129,6 +129,25 @@ interface SignalProtocolEngine {
      * peer whose identity key changed, a handshake replayed against a last-resort Kyber prekey.
      */
     fun decrypt(peer: ProtocolAddress, ciphertext: CipherText): ByteArray
+
+    /**
+     * Extracts the sender's serialized public `IdentityKey` from a [com.aegis.wire.CipherTextType.PREKEY]
+     * message without mutating any store or consuming any prekey. Returns `null` for non-prekey
+     * messages or engines that do not expose it.
+     */
+    fun peekPreKeyIdentityKey(ciphertext: CipherText): ByteArray? = null
+
+    /**
+     * Encrypts a message for a peer device using a Sealed Sender certificate.
+     */
+    fun encryptSealed(peer: ProtocolAddress, senderCertificate: ByteArray, plaintext: ByteArray): CipherText =
+        encrypt(peer, plaintext)
+
+    /**
+     * Decrypts a Sealed Sender message from a peer device.
+     */
+    fun decryptSealed(peer: ProtocolAddress, ciphertext: CipherText): ByteArray =
+        decrypt(peer, ciphertext)
 }
 
 /**

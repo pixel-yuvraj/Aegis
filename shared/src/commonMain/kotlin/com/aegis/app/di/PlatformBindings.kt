@@ -47,6 +47,7 @@ interface PlatformBindings {
      * edit cannot quietly start shipping the wrapped database key to a cloud backup.
      */
     fun slotVaultStorage(): SlotVaultStorage
+    fun slotVaultStorage(name: String): SlotVaultStorage = slotVaultStorage()
 
     /**
      * The database driver factory. SQLCipher on Android, plain SQLite on iOS (D3).

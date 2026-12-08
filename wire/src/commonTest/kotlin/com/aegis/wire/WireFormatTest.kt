@@ -278,4 +278,10 @@ class WireFormatTest {
             .map { WireError.serializer().descriptor.getElementName(it) }
         assertEquals(setOf("code", "retryAfterSeconds"), fields.toSet(), "unexpected field on WireError: $fields")
     }
+
+    @Test
+    fun `message content payload round-trips`() {
+        val payload = MessageContentPayload(senderAccountId = "aegis:abc123", body = "Hello!")
+        assertRoundTrips(payload)
+    }
 }

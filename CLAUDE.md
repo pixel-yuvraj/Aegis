@@ -58,6 +58,10 @@ These decisions override the corresponding text below and are already reflected 
   switch. Also: the SQLCipher key is HKDF-**derived** from the DB key rather than being it, so the
   two cryptosystems are not coupled.
 
+- **D10 — AGPLv3 and open-source client.** `libsignal-android` is AGPLv3, so Aegis's client
+  source is licensed under AGPLv3 (root `LICENSE`). Forks are legally permitted, reinforcing that
+  sideload gating cannot rely on client-side checks alone (open decision #2).
+
 ## Core architecture
 
 - **Kotlin Multiplatform (KMP) + Compose Multiplatform**, one shared codebase for Android and
@@ -78,6 +82,9 @@ These decisions override the corresponding text below and are already reflected 
   key, never touched by any messaging code path.
 - Login itself is **username/password**, not phone-number-based, with a **one-time recovery
   code** issued at signup for account recovery.
+  *(Current implementation note: `Account.sq`, `AuthScreens.kt`, and `DevRelay.kt` currently use
+  **phone number + password** instead of username; OTP verification, government ID upload, the
+  compliance vault, and the Recovery UI screen are not yet implemented.)*
 - Password hashing via **Argon2id**.
 - Open decision, not yet settled: how an invite/onboarding flow works for this small target
   audience. Don't invent specifics here, flag it back to me if it becomes a blocker.

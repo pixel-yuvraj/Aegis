@@ -96,3 +96,28 @@ public data class MessageEnvelope(
         require(envelopeId.isNotEmpty()) { "envelope id must not be empty" }
     }
 }
+
+/**
+ * The E2E-encrypted inner payload carried inside [CipherText.body].
+ *
+ * Never visible to the relay: this is serialized to JSON and encrypted by the Signal Protocol
+ * before being placed in [MessageEnvelope.ciphertext]. Putting [senderAccountId] here rather than
+ * on [MessageEnvelope] allows a recipient who has not yet added the sender to identify and
+ * cryptographically verify the sender (via the PreKeySignalMessage's identity key against the
+ * relay's registered identity key) without exposing the sender on the outer relay envelope.
+ */
+@Serializable
+public data class MessageContentPayload(
+    val v: Int = 1,
+    val senderAccountId: String,
+    val body: String,
+    val kind: String = KIND_CHAT,
+) {
+    init {
+        require(senderAccountId.isNotEmpty()) { "sender account id must not be empty" }
+    }
+
+    public companion object {
+        public const val KIND_CHAT: String = "chat"
+    }
+}

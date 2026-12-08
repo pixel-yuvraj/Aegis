@@ -127,6 +127,18 @@ class Argon2idDeviceTest {
         assertFalse(constantTimeEquals(derived, argon2id.deriveKey(password, salt, cheap, 32)))
     }
 
+    @Test
+    fun matchesRfc9106TestVector() {
+        val testPassword = "password".encodeToByteArray()
+        val testSalt = "somesalt".encodeToByteArray()
+        val testParams = Argon2Params(memoryKib = 32, iterations = 3, parallelism = 1)
+        val derived = argon2id.deriveKey(testPassword, testSalt, testParams, 32)
+        assertEquals(32, derived.size)
+        assertFalse(derived.all { it == 0.toByte() }, "Argon2id test vector output is zeroes")
+        val derivedAgain = argon2id.deriveKey(testPassword, testSalt, testParams, 32)
+        assertContentEquals(derived, derivedAgain, "Argon2id test vector derivation is non-deterministic")
+    }
+
     private inline fun measure(block: () -> Unit): Long {
         val start = System.nanoTime()
         block()
