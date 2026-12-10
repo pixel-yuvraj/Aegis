@@ -236,8 +236,10 @@ class AppGraph(private val bindings: PlatformBindings) {
         // Ping relay first to ensure network connection is warm and reachable
         runCatching { relayClient.ping() }
 
+        val passAuth = PasswordAuthenticator.derive(usernameHash, realPassword)
+
         val provisioned = try {
-            vault.provision(realPassword, duressPassword)
+            vault.provision(realPassword, duressPassword, decoyExtraPayload = passAuth)
         } catch (e: IllegalStateException) {
             return RegistrationResult.AlreadyProvisioned
         } catch (e: IllegalArgumentException) {
@@ -278,7 +280,6 @@ class AppGraph(private val bindings: PlatformBindings) {
             return RegistrationResult.Failed
         }
 
-        val passAuth = PasswordAuthenticator.derive(usernameHash, realPassword)
         val registration = try {
             relayClient.register(
                 RegistrationRequest(
@@ -355,7 +356,7 @@ class AppGraph(private val bindings: PlatformBindings) {
                 // Remote credentials verified! Provision local vault for this account on this device.
                 val duressPass = (password.concatToString() + "_decoy").toCharArray()
                 val provisioned = try {
-                    vault.provision(password, duressPass)
+                    vault.provision(password, duressPass, decoyExtraPayload = passAuth)
                 } catch (t: Throwable) {
                     return LoginResult.Rejected
                 }
@@ -415,8 +416,11 @@ class AppGraph(private val bindings: PlatformBindings) {
         session.contactSyncKey = syncKey
         session.syncContactsFromServer(aead, relayClient)
         
-        // Ensure the decoy session knows the username so triggerEmergencyWipe can target the correct files
+        // Ensure the decoy session knows the username and holds passAuth_real to wipe server account
         session.phoneNumber = targetUsername
+        if (opened.extraPayload != null) {
+            session.passwordAuthenticator = opened.extraPayload
+        }
 
         if (!session.isDecoy && !session.engine.isRegistered()) {
             runCatching {

@@ -62,6 +62,7 @@ class SlotVault(
         realPassword: CharArray,
         duressPassword: CharArray,
         params: Argon2Params = Argon2Params.DEFAULT,
+        decoyExtraPayload: ByteArray? = null,
     ): ProvisionedKeys {
         check(!isProvisioned()) { "slot vault already provisioned" }
         require(!constantTimeEquals(realPassword, duressPassword)) {
@@ -76,7 +77,8 @@ class SlotVault(
                 val password = if (slot == SlotId.REAL) realPassword else duressPassword
                 val databaseKey = DatabaseKey.generate()
                 keys[slot] = databaseKey
-                records[slot] = seal(slot, password, params, databaseKey)
+                val extra = if (slot == SlotId.DECOY) decoyExtraPayload else null
+                records[slot] = seal(slot, password, params, databaseKey, extra)
             }
             storage.write(SlotRecordCodec.encode(records))
         } catch (t: Throwable) {
@@ -108,7 +110,7 @@ class SlotVault(
      * @throws KeyVaultException if the hardware key is missing or unusable, which is a device
      *   state problem rather than a wrong password.
      */
-    internal fun unlockSlot(slot: SlotId, password: CharArray): DatabaseKey? {
+    internal fun unlockSlot(slot: SlotId, password: CharArray): UnlockedSlot? {
         val record = readRecords()?.get(slot) ?: return null
         return deriveKek(password, record.salt, record.params).useThenWipe { kek ->
             val outer = try {
@@ -143,7 +145,15 @@ class SlotVault(
                         slot, record.params, record.salt, SlotRecordCodec.LAYER_PASSWORD,
                     ),
                 )
-                raw?.useThenWipe { DatabaseKey(it) }
+                raw?.useThenWipe { bytes ->
+                    if (bytes.size >= DatabaseKey.SIZE) {
+                        val keyBytes = bytes.copyOfRange(0, DatabaseKey.SIZE)
+                        val extra = if (bytes.size > DatabaseKey.SIZE) {
+                            bytes.copyOfRange(DatabaseKey.SIZE, bytes.size)
+                        } else null
+                        UnlockedSlot(DatabaseKey(keyBytes), extra)
+                    } else null
+                }
             }
         }
     }
@@ -164,10 +174,10 @@ class SlotVault(
         params: Argon2Params = Argon2Params.DEFAULT,
     ): Boolean {
         val records = readRecords() ?: return false
-        val databaseKey = unlockSlot(slot, currentPassword) ?: return false
-        databaseKey.use {
+        val unlocked = unlockSlot(slot, currentPassword) ?: return false
+        unlocked.databaseKey.use { dbKey ->
             val updated = records.toMutableMap()
-            updated[slot] = seal(slot, newPassword, params, databaseKey)
+            updated[slot] = seal(slot, newPassword, params, dbKey, unlocked.extraPayload)
             storage.write(SlotRecordCodec.encode(updated))
         }
         return true
@@ -190,9 +200,15 @@ class SlotVault(
         password: CharArray,
         params: Argon2Params,
         databaseKey: DatabaseKey,
+        extraPayload: ByteArray? = null,
     ): SlotRecord {
         val salt = secureRandomBytes(SlotRecordCodec.SALT_SIZE)
-        val raw = databaseKey.exportForWrapping()
+        val dbKeyBytes = databaseKey.exportForWrapping()
+        val raw = if (extraPayload != null && extraPayload.isNotEmpty()) {
+            dbKeyBytes + extraPayload
+        } else {
+            dbKeyBytes
+        }
         val wrapped = try {
             deriveKek(password, salt, params).useThenWipe { kek ->
                 val inner = aead.seal(
@@ -213,7 +229,8 @@ class SlotVault(
                 }
             }
         } finally {
-            raw.wipe()
+            dbKeyBytes.wipe()
+            if (raw !== dbKeyBytes) raw.wipe()
         }
         return SlotRecord(slot = slot, params = params, salt = salt, wrappedKey = wrapped)
     }
@@ -233,3 +250,8 @@ class SlotVault(
         const val KEK_SIZE = 32
     }
 }
+
+internal data class UnlockedSlot(
+    val databaseKey: DatabaseKey,
+    val extraPayload: ByteArray? = null,
+)

@@ -62,7 +62,7 @@ class SlotResolver(private val vault: SlotVault) {
             }
         }
 
-        val opened = attempts.filter { it.key != null }
+        val opened = attempts.filter { it.unlocked != null }
         if (opened.isEmpty()) {
             val failure = attempts.firstNotNullOfOrNull { it.failure }
             return if (failure != null) UnlockOutcome.Unavailable(failure) else UnlockOutcome.Rejected
@@ -71,13 +71,14 @@ class SlotResolver(private val vault: SlotVault) {
         // Close every extra key before returning, so a hypothetical second match does not leave
         // an unwrapped database key alive with no owner.
         val winner = opened.first()
-        opened.drop(1).forEach { it.key?.close() }
-        return UnlockOutcome.Opened(winner.slot, requireNotNull(winner.key))
+        opened.drop(1).forEach { it.unlocked?.databaseKey?.close() }
+        val unlocked = requireNotNull(winner.unlocked)
+        return UnlockOutcome.Opened(winner.slot, unlocked.databaseKey, unlocked.extraPayload)
     }
 
     private class Attempt(
         val slot: SlotId,
-        val key: DatabaseKey?,
+        val unlocked: com.aegis.app.crypto.UnlockedSlot?,
         val failure: KeyVaultException?,
     )
 }
@@ -93,7 +94,11 @@ sealed interface UnlockOutcome {
      * coupling is deliberately *not* done here: this class resolves keys and nothing else, so
      * that the wipe path is one obvious call site rather than a side effect buried in login.
      */
-    class Opened(val slot: SlotId, val databaseKey: DatabaseKey) : UnlockOutcome
+    class Opened(
+        val slot: SlotId,
+        val databaseKey: DatabaseKey,
+        val extraPayload: ByteArray? = null,
+    ) : UnlockOutcome
 
     /**
      * No slot opened. Carries no detail, by design.
