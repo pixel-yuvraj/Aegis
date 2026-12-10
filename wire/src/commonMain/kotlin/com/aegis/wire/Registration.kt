@@ -22,7 +22,7 @@ import kotlinx.serialization.UseSerializers
  *
  * @property passwordAuthenticator the derived authenticator, never the password. The invariant is
  *   documented on [LoginRequest.passwordAuthenticator] and applies identically here.
- * @property phoneNumber E.164, with the leading `+`. Collected for legal compliance and account identification.
+ * @property usernameHash the SHA-256 hash of the chosen username. Used to support cross-device login without exposing the plaintext username to the server.
  * @property identityPublicKey the account's long-term Signal identity public key, as libsignal
  *   serialises it. Opaque bytes to this module by design — :wire holds no crypto, so it neither
  *   validates the encoding nor knows the curve. The relay parses it with libsignal and answers
@@ -33,7 +33,7 @@ import kotlinx.serialization.UseSerializers
 @Serializable
 public data class RegistrationRequest(
     val passwordAuthenticator: ByteArray,
-    val phoneNumber: String,
+    val usernameHash: String,
     val identityPublicKey: ByteArray,
 )
 

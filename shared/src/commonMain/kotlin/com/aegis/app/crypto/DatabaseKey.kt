@@ -43,6 +43,12 @@ class DatabaseKey internal constructor(key: ByteArray) : AutoCloseable {
      */
     fun columnKey(column: String): ByteArray = subKey("column:$column", 32)
 
+    /**
+     * The AES-GCM key used to encrypt the user's contact list before syncing it to the server.
+     * Derived locally to ensure the server never possesses the key to decrypt the contacts.
+     */
+    fun contactSyncKey(): ByteArray = subKey("contact_sync", 32)
+
     private fun subKey(purpose: String, size: Int): ByteArray {
         check(!closed) { "database key already closed" }
         return Hkdf.derive(

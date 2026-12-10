@@ -5,6 +5,8 @@ import com.aegis.app.crypto.encodeUtf8
 import com.aegis.app.crypto.useThenWipe
 import com.aegis.wire.AccountId
 import com.aegis.wire.ErrorCode
+import com.aegis.wire.ContactsSyncRequest
+import com.aegis.wire.ContactsSyncResponse
 import com.aegis.wire.LoginRequest
 import com.aegis.wire.LoginResponse
 import com.aegis.wire.MessageEnvelope
@@ -39,6 +41,8 @@ interface RelayClient {
     suspend fun fetchEnvelopes(token: String): List<MessageEnvelope>
     suspend fun ackEnvelope(token: String, envelopeId: String)
     suspend fun deleteAccount(token: String)
+    suspend fun uploadContacts(token: String, request: ContactsSyncRequest)
+    suspend fun downloadContacts(token: String): ContactsSyncResponse
 }
 
 /** What the relay answered when a request failed. */

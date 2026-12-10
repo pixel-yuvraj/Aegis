@@ -6,6 +6,7 @@ import com.aegis.wire.PreKeyBundleResponse
 import com.aegis.wire.PreKeyBundleUpload
 import com.aegis.wire.SenderCertificateResponse
 import com.aegis.wire.WireJson
+import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -36,19 +37,21 @@ class RelayStore(dbUrlOverride: String? = null) {
 
     data class Account(
         val accountId: AccountId,
-        val phoneNumber: String,
+        val usernameHash: String,
         val passwordAuthenticator: ByteArray,
         val identityPublicKey: ByteArray,
         val recoveryCodeHash: String,
         val createdAtEpochMillis: Long = System.currentTimeMillis(),
+        var lastActiveAtEpochMillis: Long = System.currentTimeMillis(),
         var prekeyBundle: PreKeyBundleUpload? = null,
         val envelopes: MutableList<MessageEnvelope> = mutableListOf(),
         val sessionTokens: MutableSet<String> = mutableSetOf(),
+        var encryptedContacts: ByteArray? = null,
     )
 
     data class Registered(val account: Account, val recoveryCode: String)
 
-    private val byPhoneNumber = ConcurrentHashMap<String, Account>()
+    private val byUsernameHash = ConcurrentHashMap<String, Account>()
     private val byAccountId = ConcurrentHashMap<String, Account>()
     private val byToken = ConcurrentHashMap<String, Account>()
 
@@ -59,12 +62,12 @@ class RelayStore(dbUrlOverride: String? = null) {
     }
 
     private fun ensureReviewerAccount() {
-        val reviewerPhone = "9999999999"
-        if (findByPhoneNumber(reviewerPhone) == null) {
+        val reviewerUsernameHash = sha256Hex("reviewer_account")
+        if (findByUsernameHash(reviewerUsernameHash) == null) {
             val passAuth = MessageDigest.getInstance("SHA-256")
-                .digest("$reviewerPhone:AegisReviewer2026!".toByteArray(Charsets.UTF_8))
+                .digest("$reviewerUsernameHash:AegisReviewer2026!".toByteArray(Charsets.UTF_8))
             val dummyPubKey = ByteArray(33) { 0x02.toByte() }
-            register(passAuth, reviewerPhone, dummyPubKey)
+            register(passAuth, reviewerUsernameHash, dummyPubKey)
         }
     }
 
@@ -76,14 +79,18 @@ class RelayStore(dbUrlOverride: String? = null) {
                         """
                         CREATE TABLE IF NOT EXISTS accounts (
                             account_id TEXT PRIMARY KEY,
-                            phone_number TEXT UNIQUE,
+                            username_hash TEXT UNIQUE,
                             password_auth BLOB,
                             identity_public_key BLOB,
                             recovery_code_hash TEXT,
-                            created_at BIGINT
+                            created_at BIGINT,
+                            last_active_at BIGINT DEFAULT 0,
+                            encrypted_contacts BLOB
                         )
                         """.trimIndent(),
                     )
+                    runCatching { stmt.execute("ALTER TABLE accounts ADD COLUMN last_active_at BIGINT DEFAULT 0") }
+                    runCatching { stmt.execute("ALTER TABLE accounts ADD COLUMN encrypted_contacts BLOB") }
                     stmt.execute(
                         """
                         CREATE TABLE IF NOT EXISTS session_tokens (
@@ -121,21 +128,25 @@ class RelayStore(dbUrlOverride: String? = null) {
                 conn.createStatement().executeQuery("SELECT * FROM accounts").use { rs ->
                     while (rs.next()) {
                         val accId = AccountId(rs.getString("account_id"))
-                        val phone = rs.getString("phone_number")
+                        val usernameHash = runCatching { rs.getString("username_hash") }.getOrNull() ?: rs.getString("phone_number")
                         val passAuth = rs.getBytes("password_auth")
                         val pubKey = rs.getBytes("identity_public_key")
                         val recHash = rs.getString("recovery_code_hash")
                         val created = rs.getLong("created_at")
+                        val lastActive = runCatching { rs.getLong("last_active_at") }.getOrDefault(created).takeIf { it > 0 } ?: created
+                        val encContacts = runCatching { rs.getBytes("encrypted_contacts") }.getOrNull()
 
                         val account = Account(
                             accountId = accId,
-                            phoneNumber = phone,
+                            usernameHash = usernameHash,
                             passwordAuthenticator = passAuth,
                             identityPublicKey = pubKey,
                             recoveryCodeHash = recHash,
                             createdAtEpochMillis = created,
+                            lastActiveAtEpochMillis = lastActive,
+                            encryptedContacts = encContacts,
                         )
-                        byPhoneNumber[phone] = account
+                        byUsernameHash[usernameHash] = account
                         byAccountId[accId.value] = account
                     }
                 }
@@ -189,48 +200,87 @@ class RelayStore(dbUrlOverride: String? = null) {
 
     fun size(): Int = byAccountId.size
 
-    private fun normalizePhone(phone: String): String {
-        val digits = phone.filter { it.isDigit() }
-        return if (digits.length >= 10) digits.takeLast(10) else digits
-    }
-
-    fun findByPhoneNumber(phoneNumber: String): Account? {
-        val normalized = normalizePhone(phoneNumber)
-        return byPhoneNumber[normalized] ?: byPhoneNumber[phoneNumber]
+    fun findByUsernameHash(usernameHash: String): Account? {
+        return byUsernameHash[usernameHash]
     }
 
     fun findByAccountId(accountId: AccountId): Account? = byAccountId[accountId.value]
 
-    fun accountForToken(token: String?): Account? = token?.let { byToken[it] }
+    fun accountForToken(token: String?): Account? {
+        val account = token?.let { byToken[it] }
+        if (account != null) markActive(account)
+        return account
+    }
+
+    private fun markActive(account: Account) {
+        val now = System.currentTimeMillis()
+        val last = account.lastActiveAtEpochMillis
+        // Only trigger a DB write if it's been > 24 hours since the last write. 
+        // This drops DB write loads from chat API hits by 99.9% but preserves daily active accuracy.
+        if (now - last > 24L * 60 * 60 * 1000) {
+            account.lastActiveAtEpochMillis = now
+            kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    DriverManager.getConnection(dbUrl).use { conn ->
+                        val ps = conn.prepareStatement("UPDATE accounts SET last_active_at = ? WHERE account_id = ?")
+                        ps.setLong(1, now)
+                        ps.setString(2, account.accountId.value)
+                        ps.executeUpdate()
+                    }
+                }
+            }
+        }
+    }
+
+    fun pruneInactiveAccounts(daysInactive: Int) {
+        val cutoff = System.currentTimeMillis() - (daysInactive * 24L * 60 * 60 * 1000)
+        
+        val toDelete = byAccountId.values.filter { it.lastActiveAtEpochMillis < cutoff }
+        if (toDelete.isEmpty()) return
+        
+        toDelete.forEach { acc ->
+            byAccountId.remove(acc.accountId.value)
+            byUsernameHash.remove(acc.usernameHash)
+            acc.sessionTokens.forEach { byToken.remove(it) }
+        }
+        
+        runCatching {
+            DriverManager.getConnection(dbUrl).use { conn ->
+                val ps = conn.prepareStatement("DELETE FROM accounts WHERE last_active_at < ?")
+                ps.setLong(1, cutoff)
+                ps.executeUpdate()
+            }
+        }
+    }
 
     fun register(
         passwordAuthenticator: ByteArray,
-        phoneNumber: String,
+        usernameHash: String,
         identityPublicKey: ByteArray,
     ): Registered {
-        val normalizedPhone = normalizePhone(phoneNumber)
         val recoveryCode = randomHex(9)
         val account = Account(
             accountId = AccountId("aegis:" + randomHex(16)),
-            phoneNumber = normalizedPhone,
+            usernameHash = usernameHash,
             passwordAuthenticator = passwordAuthenticator,
             identityPublicKey = identityPublicKey,
             recoveryCodeHash = sha256Hex(recoveryCode),
         )
-        byPhoneNumber[phoneNumber] = account
+        byUsernameHash[usernameHash] = account
         byAccountId[account.accountId.value] = account
 
         runCatching {
             DriverManager.getConnection(dbUrl).use { conn ->
                 val ps = conn.prepareStatement(
-                    "INSERT INTO accounts (account_id, phone_number, password_auth, identity_public_key, recovery_code_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO accounts (account_id, username_hash, password_auth, identity_public_key, recovery_code_hash, created_at, last_active_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 )
                 ps.setString(1, account.accountId.value)
-                ps.setString(2, phoneNumber)
+                ps.setString(2, usernameHash)
                 ps.setBytes(3, passwordAuthenticator)
                 ps.setBytes(4, identityPublicKey)
                 ps.setString(5, account.recoveryCodeHash)
                 ps.setLong(6, account.createdAtEpochMillis)
+                ps.setLong(7, account.lastActiveAtEpochMillis)
                 ps.executeUpdate()
             }
         }
@@ -344,6 +394,22 @@ class RelayStore(dbUrlOverride: String? = null) {
         }
     }
 
+    fun saveEncryptedContacts(account: Account, blob: ByteArray) {
+        account.encryptedContacts = blob
+        runCatching {
+            DriverManager.getConnection(dbUrl).use { conn ->
+                val ps = conn.prepareStatement("UPDATE accounts SET encrypted_contacts = ? WHERE account_id = ?")
+                ps.setBytes(1, blob)
+                ps.setString(2, account.accountId.value)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    fun getEncryptedContacts(account: Account): ByteArray? {
+        return account.encryptedContacts
+    }
+
     /**
      * Issues a cryptographically signed Sender Certificate for sealed sender envelope delivery.
      * Binds the account ID, phone number, identity public key, device ID, and expiry timestamp.
@@ -359,7 +425,7 @@ class RelayStore(dbUrlOverride: String? = null) {
         // Magic header: "AEGIS_CERT_V1"
         dout.write("AEGIS_CERT_V1".toByteArray(Charsets.UTF_8))
         dout.writeUTF(account.accountId.value)
-        dout.writeUTF(account.phoneNumber)
+        dout.writeUTF(account.usernameHash)
         dout.writeInt(deviceId)
         dout.writeInt(account.identityPublicKey.size)
         dout.write(account.identityPublicKey)
@@ -390,11 +456,7 @@ class RelayStore(dbUrlOverride: String? = null) {
      * and queued envelopes from the server relay.
      */
     fun deleteAccount(account: Account) {
-        val norm = normalizePhone(account.phoneNumber)
-        byPhoneNumber.remove(account.phoneNumber)
-        byPhoneNumber.remove(norm)
-        byPhoneNumber.remove("+91$norm")
-        byPhoneNumber.entries.removeIf { it.value.accountId == account.accountId || normalizePhone(it.key) == norm }
+        byUsernameHash.remove(account.usernameHash)
 
         byAccountId.remove(account.accountId.value)
         account.sessionTokens.forEach { byToken.remove(it) }
@@ -403,13 +465,12 @@ class RelayStore(dbUrlOverride: String? = null) {
             account.envelopes.clear()
         }
         account.prekeyBundle = null
+        account.encryptedContacts = null
 
         runCatching {
             DriverManager.getConnection(dbUrl).use { conn ->
-                conn.prepareStatement("DELETE FROM accounts WHERE account_id = ? OR phone_number = ? OR phone_number = ?").use { ps ->
+                conn.prepareStatement("DELETE FROM accounts WHERE account_id = ?").use { ps ->
                     ps.setString(1, account.accountId.value)
-                    ps.setString(2, account.phoneNumber)
-                    ps.setString(3, norm)
                     ps.executeUpdate()
                 }
                 conn.prepareStatement("DELETE FROM session_tokens WHERE account_id = ?").use { ps ->

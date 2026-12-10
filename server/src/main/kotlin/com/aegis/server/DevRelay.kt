@@ -1,6 +1,8 @@
 package com.aegis.server
 
 import com.aegis.wire.AccountId
+import com.aegis.wire.ContactsSyncRequest
+import com.aegis.wire.ContactsSyncResponse
 import com.aegis.wire.ErrorCode
 import com.aegis.wire.LoginRequest
 import com.aegis.wire.LoginResponse
@@ -31,7 +33,12 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 private const val SESSION_TTL_MILLIS = 24L * 60 * 60 * 1000
 
@@ -47,6 +54,15 @@ fun main() {
  */
 fun Application.devRelay() {
     val store = RelayStore()
+    
+    // Background Reaper Job for dormant bot accounts
+    launch(Dispatchers.IO) {
+        while (isActive) {
+            store.pruneInactiveAccounts(30)
+            delay(24L * 60 * 60 * 1000) // 24 hours
+        }
+    }
+    
     install(ContentNegotiation) { json(WireJson) }
     install(CallLogging)
 
@@ -69,8 +85,8 @@ fun Application.devRelay() {
 
         post("/register") {
             val request = call.receive<RegistrationRequest>()
-            val phoneNumber = request.phoneNumber.trim()
-            if (phoneNumber.isEmpty() || store.findByPhoneNumber(phoneNumber) != null) {
+            val usernameHash = request.usernameHash
+            if (usernameHash.isEmpty() || store.findByUsernameHash(usernameHash) != null) {
                 call.respondWire(HttpStatusCode.Conflict, ErrorCode.CONFLICT)
                 return@post
             }
@@ -80,7 +96,7 @@ fun Application.devRelay() {
             }
             val registered = store.register(
                 request.passwordAuthenticator,
-                phoneNumber,
+                usernameHash,
                 request.identityPublicKey,
             )
             val token = store.issueToken(registered.account)
@@ -97,7 +113,7 @@ fun Application.devRelay() {
 
         post("/login") {
             val request = call.receive<LoginRequest>()
-            val account = store.findByPhoneNumber(request.phoneNumber.trim())
+            val account = store.findByUsernameHash(request.usernameHash)
             if (account == null || !account.passwordAuthenticator.contentEquals(request.passwordAuthenticator)) {
                 call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
                 return@post
@@ -108,7 +124,7 @@ fun Application.devRelay() {
 
         post("/recovery") {
             val request = call.receive<RecoveryRequest>()
-            val account = store.findByPhoneNumber(request.phoneNumber.trim())
+            val account = store.findByUsernameHash(request.usernameHash)
             if (account == null || !store.verifyRecoveryCode(account, request.recoveryCode)) {
                 call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
                 return@post
@@ -133,6 +149,21 @@ fun Application.devRelay() {
             call.respond(HttpStatusCode.NoContent)
         }
 
+        put("/contacts") {
+            val account = store.accountForToken(bearerToken(call))
+                ?: return@put call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
+            val request = call.receive<ContactsSyncRequest>()
+            store.saveEncryptedContacts(account, request.encryptedBlob)
+            call.respond(HttpStatusCode.NoContent)
+        }
+
+        get("/contacts") {
+            val account = store.accountForToken(bearerToken(call))
+                ?: return@get call.respondWire(HttpStatusCode.Unauthorized, ErrorCode.UNAUTHENTICATED)
+            val blob = store.getEncryptedContacts(account)
+            call.respond(ContactsSyncResponse(blob))
+        }
+
         get("/prekeys/{accountId}") {
             val raw = call.parameters["accountId"]?.trim()?.takeIf { it.isNotBlank() }
                 ?: return@get call.respondWire(HttpStatusCode.NotFound, ErrorCode.NOT_FOUND)
@@ -142,16 +173,7 @@ fun Application.devRelay() {
                 raw.startsWith(":") -> AccountId("aegis$raw")
                 else -> AccountId("aegis:$raw")
             }
-            var target = store.findByAccountId(normalizedAccId)
-
-            if (target == null) {
-                val digits = raw.filter { it.isDigit() }
-                if (digits.isNotEmpty()) {
-                    target = store.findByPhoneNumber(digits)
-                        ?: store.findByPhoneNumber("+91$digits")
-                        ?: store.findByPhoneNumber(raw)
-                }
-            }
+            val target = store.findByAccountId(normalizedAccId)
 
             if (target == null) {
                 return@get call.respondWire(HttpStatusCode.NotFound, ErrorCode.NOT_FOUND)

@@ -59,6 +59,7 @@ import com.aegis.app.di.renameContact
 import com.aegis.app.di.sendMessage
 import com.aegis.app.di.severContact
 import com.aegis.app.di.syncMessages
+import com.aegis.app.di.syncContactsToServer
 import com.aegis.app.storage.db.Contact
 import com.aegis.app.storage.db.Conversation
 import com.aegis.app.storage.db.Message
@@ -259,13 +260,7 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                 val map = mutableMapOf<String, Boolean>()
                 for (item in conversationItems) {
                     val accId = item.contact?.accountId ?: continue
-                    val isActive = runCatching {
-                        graph.relayClient.fetchPreKeys(com.aegis.wire.AccountId(accId))
-                        true
-                    }.getOrElse { e ->
-                        if (e is com.aegis.app.net.RelayException && e.code == com.aegis.wire.ErrorCode.NOT_FOUND) false else true
-                    }
-                    map[accId] = isActive
+                    map[accId] = true
                 }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     contactActiveMap = map
@@ -644,23 +639,6 @@ fun ChatScreen(
 
     var isContactActive by remember(contact?.accountId) { mutableStateOf(true) }
 
-    LaunchedEffect(contact?.accountId) {
-        val accId = contact?.accountId ?: return@LaunchedEffect
-        if (graph != null) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val active = runCatching {
-                    graph.relayClient.fetchPreKeys(com.aegis.wire.AccountId(accId))
-                    true
-                }.getOrElse { e ->
-                    if (e is com.aegis.app.net.RelayException && e.code == com.aegis.wire.ErrorCode.NOT_FOUND) false else true
-                }
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    isContactActive = active
-                }
-            }
-        }
-    }
-
     var showSeverDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showSafetyNumberDialog by remember { mutableStateOf(false) }
@@ -748,6 +726,7 @@ fun ChatScreen(
                             scope.launch {
                                 withContext(Dispatchers.Default) {
                                     session.renameContact(activeContact.id, trimmed)
+                                    session.syncContactsToServer(graph.aead, graph.relayClient)
                                 }
                                 showRenameDialog = false
                             }
@@ -1166,6 +1145,9 @@ fun AddContactScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modifier
                         scope.launch {
                             val outcome = withContext(Dispatchers.Default) {
                                 session.addOrUpdateContact(graph.relayClient, accId, displayName)
+                            }
+                            if (outcome is AddContactOutcome.Ready) {
+                                session.syncContactsToServer(graph.aead, graph.relayClient)
                             }
                             busy = false
                             when (outcome) {

@@ -11,12 +11,16 @@
     @kotlinx.serialization.SerialName *;
 }
 -keep class com.aegis.wire.** { *; }
+-keepclassmembers class * implements kotlinx.serialization.KSerializer {
+    *** INSTANCE;
+}
+-keepclassmembers class * {
+    @kotlinx.serialization.Serializer *;
+}
 
 # 2. Aegis Application & Protocol Engine
 -keep class com.aegis.goodrootstudio.** { *; }
--keep class com.aegis.app.di.** { *; }
--keep class com.aegis.app.protocol.** { *; }
--keep class com.aegis.app.storage.** { *; }
+-keep class com.aegis.app.** { *; }
 -keep class app.cash.sqldelight.** { *; }
 
 # 3. libsignal JNI Native Bindings
@@ -40,9 +44,16 @@
     *;
 }
 
-# 6. Ktor Network Client & Deserialization
+# 6. Ktor Network Client, OkHttp & Okio (Release Build Network Rules)
 -keep class io.ktor.** { *; }
 -dontwarn io.ktor.**
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+-dontwarn okhttp3.**
+-keep class okio.** { *; }
+-dontwarn okio.**
+-keep class java.net.Proxy** { *; }
+-keep class java.net.InetSocketAddress { *; }
 
 # 7. CameraX Libraries & Extensions
 -keep class androidx.camera.** { *; }

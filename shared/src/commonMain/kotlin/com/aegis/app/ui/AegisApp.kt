@@ -1,6 +1,7 @@
 package com.aegis.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,8 +10,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -20,6 +24,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.aegis.app.di.AppGraph
 import com.aegis.app.di.syncMessages
@@ -51,6 +57,8 @@ fun AegisApp(
     isPaused: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val focusManager = LocalFocusManager.current
+
     LaunchedEffect(graph) {
         if (graph != null) {
             while (isActive) {
@@ -88,7 +96,16 @@ fun AegisApp(
         }
     }
 
-    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = {
+                    focusManager.clearFocus()
+                })
+            },
+        color = MaterialTheme.colorScheme.background
+    ) {
         if (isPaused) {
             Box(
                 modifier = Modifier
@@ -111,18 +128,27 @@ fun AegisApp(
             }
         } else {
             Scaffold(
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = WindowInsets.systemBars,
             ) { insets ->
-                val content = Modifier.padding(insets)
-                when (screen) {
-                    Screen.Onboarding -> OnboardingScreen(nav, content)
-                    Screen.Register -> RegisterScreen(nav, graph, content)
-                    Screen.Login -> LoginScreen(nav, graph, content)
-                    Screen.Conversations -> ConversationsScreen(nav, graph, content)
-                    is Screen.Chat -> ChatScreen(nav, graph, screen, content)
-                    Screen.AddContact -> AddContactScreen(nav, graph, content)
-                    Screen.Groups -> GroupsScreen(nav, content)
-                    Screen.Settings -> SettingsScreen(nav, graph, content)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(insets)
+                        .consumeWindowInsets(insets)
+                        .imePadding(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    val content = Modifier.widthIn(max = 600.dp)
+                    when (screen) {
+                        Screen.Onboarding -> OnboardingScreen(nav, content)
+                        Screen.Register -> RegisterScreen(nav, graph, content)
+                        Screen.Login -> LoginScreen(nav, graph, content)
+                        Screen.Conversations -> ConversationsScreen(nav, graph, content)
+                        is Screen.Chat -> ChatScreen(nav, graph, screen, content)
+                        Screen.AddContact -> AddContactScreen(nav, graph, content)
+                        Screen.Groups -> GroupsScreen(nav, content)
+                        Screen.Settings -> SettingsScreen(nav, graph, content)
+                    }
                 }
             }
         }

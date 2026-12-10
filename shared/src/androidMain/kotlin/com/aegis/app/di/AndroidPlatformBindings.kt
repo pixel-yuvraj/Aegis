@@ -9,13 +9,23 @@ import com.aegis.app.crypto.fileSlotVaultStorage
 import com.aegis.app.crypto.platformAead
 import com.aegis.app.crypto.platformArgon2id
 import com.aegis.app.crypto.platformKeyVault
+import com.aegis.app.net.AndroidTorProvider
 import com.aegis.app.net.KtorRelayClient
 import com.aegis.app.net.RelayClient
+import com.aegis.app.net.TorProvider
 import com.aegis.app.protocol.AndroidSignalProtocolEngine
 import com.aegis.app.protocol.ProtocolStore
 import com.aegis.app.protocol.SignalProtocolEngine
 import com.aegis.app.storage.DriverFactory
 import com.aegis.app.storage.SqlCipherDriverFactory
+import com.aegis.wire.WireJson
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.kotlinx.json.json
+import java.net.InetSocketAddress
+import java.net.Proxy
 
 /**
  * The Android half of the graph: the real Keystore, the real Argon2id, and the two files.
@@ -26,6 +36,10 @@ import com.aegis.app.storage.SqlCipherDriverFactory
 class AndroidPlatformBindings(context: Context) : PlatformBindings {
 
     private val appContext: Context = context.applicationContext
+
+    private val _torProvider: TorProvider by lazy {
+        AndroidTorProvider(appContext)
+    }
 
     override fun keyVault(): KeyVault = platformKeyVault()
 
@@ -45,9 +59,7 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
         AndroidSignalProtocolEngine(store)
 
     /**
-     * Resolves the relay URL.
-     * Checks SharedPreferences for a custom relay URL/IP configured by the user,
-     * or defaults to the production cloud relay URL (`https://aegis-relay.koyeb.app`).
+     * Resolves the relay URL and enforces Tor SOCKS proxying.
      */
     override fun relayClient(): RelayClient {
         val prefs = appContext.getSharedPreferences("aegis_net_prefs", Context.MODE_PRIVATE)
@@ -57,11 +69,40 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
             customIp.startsWith("http://") || customIp.startsWith("https://") -> customIp
             else -> "http://$customIp:8080"
         }
-        return KtorRelayClient(hostUrl)
+        val socksPort = _torProvider.socksProxyPort()
+        val okHttpClient = try {
+            HttpClient(OkHttp) {
+                install(ContentNegotiation) { json(WireJson) }
+                install(HttpTimeout) {
+                    requestTimeoutMillis = 60_000L
+                    connectTimeoutMillis = 30_000L
+                    socketTimeoutMillis = 60_000L
+                }
+                engine {
+                    config {
+                        proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort)))
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            HttpClient {
+                install(ContentNegotiation) { json(WireJson) }
+                install(HttpTimeout) {
+                    requestTimeoutMillis = 60_000L
+                    connectTimeoutMillis = 30_000L
+                    socketTimeoutMillis = 60_000L
+                }
+            }
+        }
+        return KtorRelayClient(
+            baseUrl = hostUrl,
+            torProvider = _torProvider,
+            requireTor = true,
+            client = okHttpClient,
+        )
     }
 
-    override fun torProvider(): com.aegis.app.net.TorProvider =
-        com.aegis.app.net.AndroidTorProvider(appContext)
+    override fun torProvider(): TorProvider = _torProvider
 
     companion object {
         const val DEFAULT_RELAY_URL = "https://aegis-relay-xiu7.onrender.com"

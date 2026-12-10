@@ -1,12 +1,8 @@
-# Aegis — Project Brief for Claude Code
-
-> **Starting a fresh session? Read [docs/PROGRESS.md](docs/PROGRESS.md) first.** It records what
-> exists, what has actually been verified as opposed to merely compiling, what is deliberately
-> deferred, and what to pick up next. The full phase-by-phase plan is [docs/PLAN.md](docs/PLAN.md).
-> This file is the *brief* — what we are building and why. Those two are *state* — how far we got.
-
 > **CRITICAL INSTRUCTION: DO NOT BUILD RELEASE BUNDLES OR FULL APKs**
-> After completing code edits, run only host unit tests (`./gradlew :shared:testAndroidHostTest` or `./gradlew :wire:jvmTest`) if testing is needed, and stop there. Do NOT run release bundle / APK assembly tasks (`assembleRelease`, `bundleRelease`, `assembleDebug`, etc.) after tasks are done.
+> **User Hardware Constraint (Ryzen 5 5500U / 8GB RAM):**
+> - **DO NOT** run release bundle / APK assembly tasks (`assembleRelease`, `bundleRelease`, `assembleDebug`, etc.) unless the user explicitly requests an APK/AAB build!
+> - **ONLY** run Gradle for sync and fast host unit tests (`./gradlew :shared:testAndroidHostTest` or `./gradlew :wire:jvmTest`) when verification is needed.
+> - Keep CPU/RAM usage low and lightweight on the host machine.
 
 ## What this is
 

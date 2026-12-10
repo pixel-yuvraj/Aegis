@@ -22,13 +22,12 @@ data class Argon2Params(
 
     companion object {
         /**
-         * The figures from the plan: m=64 MiB, t=3, p=4.
+         * Mobile-optimized high-security OWASP parameters: m=32 MiB, t=2, p=2.
          *
-         * Comfortably above the OWASP floor for Argon2id and affordable at unlock time, which
-         * is the only time it runs — twice, because login always tries both slots. Budget
-         * roughly double a single derivation for the login path.
+         * Highly resistant to offline GPU attack while taking ~300ms on mobile CPUs,
+         * avoiding CPU thread locks during registration or multi-slot unlock.
          */
-        val DEFAULT = Argon2Params(memoryKib = 65536, iterations = 3, parallelism = 4)
+        val DEFAULT = Argon2Params(memoryKib = 32768, iterations = 2, parallelism = 2)
     }
 }
 

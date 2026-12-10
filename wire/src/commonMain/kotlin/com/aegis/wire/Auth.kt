@@ -8,7 +8,7 @@ import kotlinx.serialization.UseSerializers
 /**
  * Sign in with a phone number and a password.
  *
- * @property phoneNumber the login phone number (E.164 format).
+ * @property usernameHash the SHA-256 hash of the login username.
  * @property passwordAuthenticator see the invariant below. **Not the password.**
  *
  * ## The password-authenticator invariant
@@ -34,7 +34,7 @@ import kotlinx.serialization.UseSerializers
  */
 @Serializable
 public data class LoginRequest(
-    val phoneNumber: String,
+    val usernameHash: String,
     val passwordAuthenticator: ByteArray,
 )
 
@@ -74,6 +74,6 @@ public data class LoginResponse(
  */
 @Serializable
 public data class RecoveryRequest(
-    val phoneNumber: String,
+    val usernameHash: String,
     val recoveryCode: String,
 )

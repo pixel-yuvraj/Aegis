@@ -79,6 +79,20 @@ class RegistrationFlowTest {
     }
 
     @Test
+    fun `register with existing server account restores account if password matches`() {
+        runBlocking {
+            assertIs<RegistrationResult.Registered>(graph.register(REAL_PASSWORD, DURESS_PASSWORD, "9000000000"))
+            graph.signOut()
+            bindings.storages["slots_9000000000.bin"]?.delete()
+
+            // Try registering again with same phone number and password after local data wipe
+            val result = graph.register(REAL_PASSWORD, DURESS_PASSWORD, "9000000000")
+            assertIs<RegistrationResult.Registered>(result)
+            assertNotNull(graph.session)
+        }
+    }
+
+    @Test
     fun `register rejects equal real and duress passwords`() {
         runBlocking {
             val result = graph.register(REAL_PASSWORD, REAL_PASSWORD, "+919000000000")
