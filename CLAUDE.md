@@ -61,6 +61,29 @@ These decisions override the corresponding text below and are already reflected 
   source is licensed under AGPLv3 (root `LICENSE`). Forks are legally permitted, reinforcing that
   sideload gating cannot rely on client-side checks alone (open decision #2).
 
+- **D11 — Eradication of Phone Numbers (Ghost Network).** Phone numbers have been completely removed
+  from client and server (:wire, :server, :shared, :androidApp). Account creation and login use a
+  local username (`[a-zA-Z0-9.]`) and password. Communication between peers is done strictly via
+  randomly generated `aegis:id`s (e.g. `aegis:a1b2c3d4e5f67890`) or QR codes.
+
+- **D12 — Client-Side Blind Indexing (Hashed Usernames).** The server never receives or stores
+  plaintext usernames. The client computes `SHA-256(username.lowercase())` and sends `usernameHash`.
+  This allows cross-device account lookups for login/recovery without exposing user identities to
+  server databases, breaches, or legal subpoenas.
+
+- **D13 — Zero-Knowledge Encrypted Contact Sync.** Users sync their contact list across devices via an
+  encrypted blob stored on the server (`encrypted_contacts` column). The client derives a 32-byte
+  `ContactSyncKey` using HKDF from their master `DatabaseKey` and seals the JSON contact list using
+  AES-256-GCM (`Aead`). The server stores an opaque BLOB. Executing an Emergency Wipe / Delete Account
+  automatically deletes the contact BLOB from the server database.
+
+- **D14 — Duress Password Server Obliteration.** To ensure that an Emergency Wipe executed from a
+  Decoy Session destroys the real account on the server (despite the decoy session lacking real password
+  context), the real password authenticator (`passAuth_real`) is cryptographically sealed inside the
+  DECOY slot payload of `slots_<username>.bin`. Unlocking under duress retrieves `passAuth_real` in-memory,
+  allowing the kill switch to authenticate with the server and execute `DELETE /account` remotely before
+  wiping local files.
+
 ## Core architecture
 
 - **Kotlin Multiplatform (KMP) + Compose Multiplatform**, one shared codebase for Android and
@@ -73,18 +96,10 @@ These decisions override the corresponding text below and are already reflected 
 
 ## Identity and onboarding
 
-- Registration requires a **phone number** and a **valid government-issued identification
-  document**, collected for legal compliance. This data is stored securely on the server and is
-  **not disclosed to any party except in response to a valid FIR (or equivalent legal process)**.
-  It is never used for anything else (no marketing, no analytics, no cross-linking to messaging
-  activity by default). ID documents live in a separate compliance vault with its own encryption
-  key, never touched by any messaging code path.
-- Login itself is **username/password**, not phone-number-based, with a **one-time recovery
-  code** issued at signup for account recovery.
-  *(Current implementation note: `Account.sq`, `AuthScreens.kt`, and `DevRelay.kt` currently use
-  **phone number + password** instead of username; OTP verification, government ID upload, the
-  compliance vault, and the Recovery UI screen are not yet implemented.)*
+- Registration and login are **username/password-based** (using client-side `usernameHash = SHA256(username.lowercase())`),
+  with a **one-time recovery code** issued at signup for account recovery. Phone numbers have been completely removed.
 - Password hashing via **Argon2id**.
+- Cross-device contact sync is supported via Zero-Knowledge Encrypted Contact Blobs (AES-256-GCM under an HKDF-derived subkey from the master DatabaseKey).
 - Open decision, not yet settled: how an invite/onboarding flow works for this small target
   audience. Don't invent specifics here, flag it back to me if it becomes a blocker.
 

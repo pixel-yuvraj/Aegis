@@ -2,18 +2,17 @@
 
 Aegis is a high-assurance, end-to-end encrypted (E2EE) messaging platform built with **Kotlin Multiplatform (KMP)** and **Jetpack Compose**, paired with a **Ktor** relay server. Client code is licensed under **AGPLv3** ([LICENSE](LICENSE)).
 
-Designed for high-risk users (journalists, activists, whistleblowers), Aegis provides defense against **device seizure** and **network surveillance** using phone number authentication (without government ID requirements), hardware-bound cryptographic key derivation, and **Shield Mode Tor Onion Routing**.
+Designed for high-risk users (journalists, activists, whistleblowers), Aegis provides defense against **device seizure** and **network surveillance** using anonymous local username authentication (with client-side SHA-256 blind indexing), hardware-bound cryptographic key derivation, zero-knowledge encrypted contact sync, and **Shield Mode Tor Onion Routing**.
 
 ---
 
 ## 1. Executive Summary & Current Status
 
-> **Current Status: Version 1.0 E2EE MVP Feature Complete (Android + Relay Server)**
+> **Current Status: Version 1.0 E2EE Ghost Network Feature Complete (Android + Relay Server)**
 > 
-> Aegis operates as a fully functional, production-ready Android E2EE messaging platform with **Shield Mode Tor Transport Anonymity**, Sealed Sender metadata protection, SQL database relay persistence, Safety Number QR verification, automatic prekey replenishment, and a modernized Jetpack Compose design system. End-to-end encryption (PQXDH + Double Ratchet), nested hardware keystore key wrapping, SQLCipher database memory protection (`PRAGMA cipher_memory_security = ON`), India 10-digit mobile authentication (`+91`), first-contact messaging, QR exchange, local duress wiping, Tor SOCKS proxy connection state management with live green indicator, and hardened network security configs are 100% implemented, built, and verified on **Android**.
+> Aegis operates as a fully functional, production-ready Android E2EE messaging platform with **Shield Mode Tor Transport Anonymity**, Sealed Sender metadata protection, SQL database relay persistence, Safety Number QR verification, automatic prekey replenishment, zero-knowledge encrypted contact list sync, and a modernized Jetpack Compose design system. End-to-end encryption (PQXDH + Double Ratchet), nested hardware keystore key wrapping, SQLCipher database memory protection (`PRAGMA cipher_memory_security = ON`), local username authentication (`[a-zA-Z0-9.]`), first-contact messaging, QR exchange, local and remote duress wiping, Tor SOCKS proxy connection state management with live green indicator, and hardened network security configs are 100% implemented, built, and verified on **Android**.
 >
 > **Version 2 Deferred Features:**
-> - **Phone OTP/SMS Verification:** Deferred to Version 2 to avoid carrier SMS fees during initial deployment.
 > - **iOS Security Implementation:** `iosMain` compiles cleanly to klib IR; native iOS CocoaPod integration deferred to Version 2.
 
 ---
@@ -28,7 +27,10 @@ Designed for high-risk users (journalists, activists, whistleblowers), Aegis pro
 - **D6 (Manual Dependency Injection):** Uses a clean `AppGraph` + `PlatformBindings` interface without Koin, Hilt, or runtime reflection.
 - **D7 (Wire Module Isolation):** `:wire` holds pure `@Serializable` DTOs with strict `WireJson` configuration across `android`, `ios`, and `jvm`.
 - **D8 (minSdk 28):** Mandates Android 9 (API 28+) to enforce `setUnlockedDeviceRequired(true)` and `setIsStrongBoxBacked(true)` with fallback.
-- **D10 (AGPLv3 Compliance):** `libsignal-android` (`0.86.5`) is AGPLv3 licensed.
+- **D11 (Ghost Network & Phone Number Removal):** Phone numbers have been completely removed. Accounts are identified by local usernames (`[a-zA-Z0-9.]`) and password-derived authenticators.
+- **D12 (Client-Side Blind Indexing):** Plaintext usernames are never sent to or stored on the server. The client transmits `SHA-256(username.lowercase())` for cross-device authentication and recovery.
+- **D13 (Zero-Knowledge Encrypted Contact Sync):** Contact lists are encrypted locally on the device using an HKDF-derived `ContactSyncKey` (from the master `DatabaseKey`) and stored on the server as an unreadable `BLOB`.
+- **D14 (Duress Server Obliteration):** `passAuth_real` is cryptographically sealed inside the `DECOY` slot payload. Unlocking under duress unwraps `passAuth_real` in RAM, allowing the kill switch to execute `DELETE /account` on the server before purging local files.
 
 ---
 
@@ -124,11 +126,11 @@ Do **not** run raw `build` or `check` tasks on Windows (they attempt to link iOS
 
 ### Duress & Wiping (`shared/.../duress/`)
 - Synthetic decoy contact and message seeding on registration (`DecoySeeder`).
-- Unlocking with duress password silently destroys `aegis.ks.real` key alias and opens the decoy database.
-- `KillSwitch.executeEmergencyWipe()` destroys both `REAL` and `DECOY` Keystore aliases, permanently bricking stored data.
+- Unlocking with duress password silently destroys `aegis.ks.real` key alias, retrieves sealed `passAuth_real` in memory, and opens the decoy database.
+- `KillSwitch.executeEmergencyWipe()` authenticates remotely to delete the server account and destroys both `REAL` and `DECOY` Keystore aliases, permanently bricking stored local data.
 
-### Phone Number Authentication & Modern UI (`ui/...`)
-- **India Mobile Authentication:** Streamlined phone number input optimized for India (`+91` prefix with strict 10-digit mobile input validation).
+### Local Username Authentication & Modern UI (`ui/...`)
+- **Anonymous Local Username Authentication:** Local username input (`[a-zA-Z0-9.]`) hashed client-side with SHA-256 for zero-knowledge server lookup.
 - **Modernized Compose Design System:** Burgundy/Bone color palette, rounded surface cards (16dp-20dp), circular back buttons (`AegisIcons.ChevronLeft`), high-contrast primary action buttons, responsive conversation list cards, and a sleek emergency wipe modal.
 
 ---
@@ -145,8 +147,9 @@ Do **not** run raw `build` or `check` tasks on Windows (they attempt to link iOS
 - [x] **Responsiveness & Layout Fixes:** Fixed text wrapping and crowding on narrow and wide smartphone viewports.
 - [x] **Modern Emergency Wipe & Dialog Polish:** Replaced basic system dialogs with sleek, strict modal dialogs featuring automatic countdown timers and spaced action buttons.
 
-### Priority 3 — Phone Number Authentication & Input Hardening [COMPLETED]
-- [x] **India Mobile Number Support:** Integrated `+91` prefix with 10-digit strict mobile numeric input filtering across Unlock and Create Account screens.
+### Priority 3 — Anonymous Authentication & Input Hardening [COMPLETED]
+- [x] **Anonymous Local Username Support:** Integrated local username filtering (`[a-zA-Z0-9.]`) with client-side SHA-256 blind indexing across Unlock and Create Account screens.
+- [x] **Zero-Knowledge Encrypted Contact Sync:** Implemented E2EE contact list backups encrypted with HKDF-derived `ContactSyncKey` and synced via `PUT/GET /contacts`.
 
 ### Priority 4 — Sealed Sender & Metadata Protection [COMPLETED]
 - [x] **Server PKI & `SenderCertificate`:** Implemented server keypair signing and cryptographically signed `SenderCertificate` issuance in `POST /sender-certificate`.

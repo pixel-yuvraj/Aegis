@@ -12,8 +12,7 @@ Aegis is an end-to-end encrypted (E2EE) communication platform using the Signal 
 ---
 
 ## 2. User Responsibilities & Acceptable Use
-- **Account Identification:** Accounts are identified by phone numbers (`+91` format). You are responsible for maintaining the confidentiality of your vault password and local device security.
-- **Prohibited Conduct:** You agree not to use Aegis for unlawful activities, harassment, malware distribution, or attempting to compromise or disrupt the relay infrastructure.
+- **Account Identification:** Accounts are identified by client-side hashed usernames (`SHA-256`) and randomly generated cryptographic IDs (`aegis:id`). You are responsible for maintaining the confidentiality of your vault password and local device security. No phone numbers are required.
 
 ---
 

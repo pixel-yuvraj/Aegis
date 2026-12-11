@@ -225,49 +225,307 @@ fun Application.devRelay() {
 }
 
 private const val PRIVACY_HTML = """<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>Privacy Policy - Aegis</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy - Aegis E2EE Network</title>
     <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.6; max-width: 800px; margin: 0 auto; padding: 24px; color: #2b111b; background-color: #fdfaf7; }
-        h1, h2 { color: #581825; }
+        :root {
+            --bg-color: #fcf9f5;
+            --card-bg: #ffffff;
+            --primary: #581825;
+            --primary-accent: #8c2838;
+            --text-main: #2b111b;
+            --text-muted: #614a52;
+            --border-color: #ebdcd3;
+            --badge-bg: #f3e6de;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg-color: #1a080c;
+                --card-bg: #280d14;
+                --primary: #f5d6dc;
+                --primary-accent: #e28898;
+                --text-main: #f5ebec;
+                --text-muted: #d4b8be;
+                --border-color: #4a1924;
+                --badge-bg: #38101a;
+            }
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            line-height: 1.6;
+            padding: 40px 20px;
+        }
+        .container {
+            max-width: 820px;
+            margin: 0 auto;
+        }
+        .header {
+            margin-bottom: 32px;
+            text-align: left;
+        }
+        .badge {
+            display: inline-block;
+            padding: 6px 14px;
+            background-color: var(--badge-bg);
+            color: var(--primary-accent);
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            border-radius: 100px;
+            margin-bottom: 12px;
+            text-transform: uppercase;
+        }
+        h1 {
+            font-size: 32px;
+            color: var(--primary);
+            font-weight: 800;
+            margin-bottom: 8px;
+            letter-spacing: -0.5px;
+        }
+        .subtitle {
+            color: var(--text-muted);
+            font-size: 15px;
+        }
+        .card {
+            background-color: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            padding: 32px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.03);
+        }
+        h2 {
+            font-size: 20px;
+            color: var(--primary);
+            margin-bottom: 12px;
+            font-weight: 700;
+        }
+        p {
+            color: var(--text-main);
+            font-size: 15px;
+            margin-bottom: 14px;
+        }
+        p:last-child { margin-bottom: 0; }
+        ul {
+            margin-left: 20px;
+            margin-bottom: 14px;
+            color: var(--text-main);
+            font-size: 15px;
+        }
+        li { margin-bottom: 6px; }
+        .highlight {
+            font-weight: 600;
+            color: var(--primary-accent);
+        }
+        .footer {
+            text-align: center;
+            font-size: 13px;
+            color: var(--text-muted);
+            margin-top: 40px;
+            padding-top: 20px;
+            border-top: 1px solid var(--border-color);
+        }
     </style>
 </head>
 <body>
-    <h1>Privacy Policy for Aegis</h1>
-    <p><strong>Last Updated:</strong> February 2026</p>
-    <p>Aegis is committed to protecting your privacy and providing secure end-to-end encrypted messaging.</p>
-    <h2>1. Information We Collect</h2>
-    <p><strong>Phone Number:</strong> We collect your phone number (+91 format) solely to establish your account identifier for messaging.</p>
-    <p><strong>Encrypted Messages:</strong> Messages are end-to-end encrypted on your device. We cannot read or decrypt your message contents.</p>
-    <h2>2. Data Security & Storage</h2>
-    <p>Local data is encrypted on-device via SQLCipher AES-256 with hardware Keystore keys. Users can trigger Emergency Wipe or Delete Account at any time.</p>
-    <h2>3. Zero Third-Party Sharing</h2>
-    <p>We do not share, sell, or monetize user data with third parties or ad networks.</p>
+    <div class="container">
+        <div class="header">
+            <div class="badge">Shield Protection</div>
+            <h1>Privacy Policy</h1>
+            <div class="subtitle">Effective Date: February 2026 &bull; Aegis Ghost Network</div>
+        </div>
+
+        <div class="card">
+            <h2>1. Our Zero-Knowledge Guarantee</h2>
+            <p>Aegis is engineered on a strict zero-knowledge architecture designed to safeguard journalists, activists, and privacy-conscious users against surveillance and data breaches.</p>
+            <ul>
+                <li><span class="highlight">No Phone Numbers or Identity Data:</span> Aegis requires zero personal identifiers. We do not collect phone numbers, email addresses, SMS OTPs, or government IDs.</li>
+                <li><span class="highlight">Client-Side Blind Indexing:</span> Account usernames are hashed locally on your device using <code>SHA-256</code> before contacting the server. Our relay never sees, logs, or stores your plaintext username.</li>
+                <li><span class="highlight">End-to-End Encryption (E2EE):</span> All message contents are encrypted on your device using the Signal Protocol (PQXDH + Double Ratchet). We possess zero technical ability to read or decrypt your conversations.</li>
+            </ul>
+        </div>
+
+        <div class="card">
+            <h2>2. Information Handling & Zero-Knowledge Sync</h2>
+            <p><strong>Public Prekeys:</strong> Your device generates anonymous public identity keys and prekey bundles which are stored on the relay solely to allow contacts to establish E2EE sessions with you.</p>
+            <p><strong>Sealed Sender Metadata Protection:</strong> Delivery envelopes conceal sender identity from relay transport servers using cryptographically signed Sealed Sender certificates.</p>
+            <p><strong>Encrypted Contact Sync:</strong> Contact lists are encrypted locally on your phone using an AEAD key derived from your master vault key. The server holds only an unreadable <code>BLOB</code> payload to allow cross-device backup.</p>
+        </div>
+
+        <div class="card">
+            <h2>3. Local Vault & Emergency Wiping</h2>
+            <p>Local data on your phone is secured using <strong>SQLCipher 256-bit AES database encryption</strong> with active page memory security (<code>PRAGMA cipher_memory_security = ON</code>) and hardware-backed Android Keystore aliases requiring active device unlock.</p>
+            <p>Executing an <strong>Emergency Wipe</strong> or entering a <strong>Duress Password</strong> instantly obliterates local hardware encryption keys, purges local SQLite databases, and authenticates remotely to delete your account record and encrypted contact BLOB from the server.</p>
+        </div>
+
+        <div class="card">
+            <h2>4. Zero Commercial Tracking</h2>
+            <p>Aegis contains zero third-party analytics SDKs, zero ad networks, zero behavioral trackers, and zero cloud telemetry. We do not sell, rent, monetize, or disclose user data to any third party.</p>
+        </div>
+
+        <div class="footer">
+            &copy; 2026 Aegis Privacy Initiative &bull; High-Assurance E2EE Network
+        </div>
+    </div>
 </body>
 </html>"""
 
 private const val TERMS_HTML = """<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>Terms & Conditions - Aegis</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Terms & Conditions - Aegis E2EE Network</title>
     <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.6; max-width: 800px; margin: 0 auto; padding: 24px; color: #2b111b; background-color: #fdfaf7; }
-        h1, h2 { color: #581825; }
+        :root {
+            --bg-color: #fcf9f5;
+            --card-bg: #ffffff;
+            --primary: #581825;
+            --primary-accent: #8c2838;
+            --text-main: #2b111b;
+            --text-muted: #614a52;
+            --border-color: #ebdcd3;
+            --badge-bg: #f3e6de;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg-color: #1a080c;
+                --card-bg: #280d14;
+                --primary: #f5d6dc;
+                --primary-accent: #e28898;
+                --text-main: #f5ebec;
+                --text-muted: #d4b8be;
+                --border-color: #4a1924;
+                --badge-bg: #38101a;
+            }
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            line-height: 1.6;
+            padding: 40px 20px;
+        }
+        .container {
+            max-width: 820px;
+            margin: 0 auto;
+        }
+        .header {
+            margin-bottom: 32px;
+            text-align: left;
+        }
+        .badge {
+            display: inline-block;
+            padding: 6px 14px;
+            background-color: var(--badge-bg);
+            color: var(--primary-accent);
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            border-radius: 100px;
+            margin-bottom: 12px;
+            text-transform: uppercase;
+        }
+        h1 {
+            font-size: 32px;
+            color: var(--primary);
+            font-weight: 800;
+            margin-bottom: 8px;
+            letter-spacing: -0.5px;
+        }
+        .subtitle {
+            color: var(--text-muted);
+            font-size: 15px;
+        }
+        .card {
+            background-color: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            padding: 32px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.03);
+        }
+        h2 {
+            font-size: 20px;
+            color: var(--primary);
+            margin-bottom: 12px;
+            font-weight: 700;
+        }
+        p {
+            color: var(--text-main);
+            font-size: 15px;
+            margin-bottom: 14px;
+        }
+        p:last-child { margin-bottom: 0; }
+        ul {
+            margin-left: 20px;
+            margin-bottom: 14px;
+            color: var(--text-main);
+            font-size: 15px;
+        }
+        li { margin-bottom: 6px; }
+        .highlight {
+            font-weight: 600;
+            color: var(--primary-accent);
+        }
+        .footer {
+            text-align: center;
+            font-size: 13px;
+            color: var(--text-muted);
+            margin-top: 40px;
+            padding-top: 20px;
+            border-top: 1px solid var(--border-color);
+        }
     </style>
 </head>
 <body>
-    <h1>Terms and Conditions for Aegis</h1>
-    <p><strong>Last Updated:</strong> February 2026</p>
-    <p>By registering or using Aegis, you agree to these Terms.</p>
-    <h2>1. Description of Service</h2>
-    <p>Aegis provides end-to-end encrypted messaging using the Signal Protocol (Double Ratchet + PQXDH).</p>
-    <h2>2. User Responsibilities</h2>
-    <p>You are responsible for maintaining your vault password. You agree not to use Aegis for unlawful conduct.</p>
-    <h2>3. Account Deletion</h2>
-    <p>You can delete your account at any time via Settings > Sign Out / Delete Account in the app.</p>
+    <div class="container">
+        <div class="header">
+            <div class="badge">Legal Terms</div>
+            <h1>Terms and Conditions</h1>
+            <div class="subtitle">Effective Date: February 2026 &bull; Aegis Platform</div>
+        </div>
+
+        <div class="card">
+            <h2>1. Agreement to Terms</h2>
+            <p>By creating a vault, accessing, or using the Aegis application or relay infrastructure, you agree to be bound by these Terms and Conditions. Aegis operates as an end-to-end encrypted zero-trust communication platform.</p>
+        </div>
+
+        <div class="card">
+            <h2>2. Zero-Trust Service Model</h2>
+            <p>Aegis provides end-to-end encrypted messaging via the Signal Protocol (PQXDH + Double Ratchet). The relay server acts solely as a transient router for encrypted ciphertext envelopes. We cannot read, decrypt, modify, or restore your conversation contents or cryptographic key material.</p>
+        </div>
+
+        <div class="card">
+            <h2>3. User Responsibilities & Cryptographic Keys</h2>
+            <ul>
+                <li><span class="highlight">Vault Password Ownership:</span> Encryption keys are generated and stored exclusively on your device within hardware-backed secure enclaves. Aegis has no access to your vault password.</li>
+                <li><span class="highlight">Account Recovery:</span> If you lose both your vault password and your single-use recovery key, your encrypted local vault cannot be recovered by anyone, including Aegis.</li>
+                <li><span class="highlight">Acceptable Use:</span> You agree not to attempt to disrupt, overload, reverse-engineer, or compromise the relay network or other users' cryptographic sessions.</li>
+            </ul>
+        </div>
+
+        <div class="card">
+            <h2>4. Account Termination & Self-Service Data Deletion</h2>
+            <p>You maintain full control over your account. You can permanently delete your server account, prekey bundles, session tokens, and encrypted contact backups at any time directly in the app via <strong>Settings &gt; Emergency Wipe / Delete Account</strong>.</p>
+        </div>
+
+        <div class="card">
+            <h2>5. Disclaimer & Limitation of Liability</h2>
+            <p>Aegis is provided "AS IS" and "AS AVAILABLE" without warranties of any kind. Aegis shall not be liable for any indirect, incidental, or consequential damages resulting from device seizure, loss of unbacked key material, or network interruptions.</p>
+        </div>
+
+        <div class="footer">
+            &copy; 2026 Aegis Privacy Initiative &bull; High-Assurance E2EE Network
+        </div>
+    </div>
 </body>
 </html>"""
 

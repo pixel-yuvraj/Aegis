@@ -45,7 +45,11 @@ Configurable duress password unlocks a decoy account under physical coercion whi
 • SAFETY NUMBER FINGERPRINT VERIFICATION
 Compare 30-digit cryptographic fingerprints and QR codes directly with contacts to verify identity and detect Man-in-the-Middle (MitM) key changes.
 
-NO COMMERCIAL TRACKING:
+• ANONYMOUS GHOST NETWORK & BLIND INDEXING
+No phone numbers, SMS OTPs, or SIM cards are required. Accounts are identified via local usernames. Plaintext usernames are never sent to the server—your client computes a SHA-256 blind index so your identity remains private to your device.
+
+• ZERO-KNOWLEDGE ENCRYPTED CONTACT SYNC
+Sync your contacts across devices without leaking your social graph. Contact lists are encrypted on your phone using AES-256-GCM under an HKDF-derived key before backing up to the server as an opaque, unreadable blob.
 Aegis contains zero third-party telemetry, no ad trackers, no analytics SDKs, and zero cloud backups. Your encryption keys never leave your device.
 ```
 
@@ -89,9 +93,9 @@ Aegis contains zero third-party telemetry, no ad trackers, no analytics SDKs, an
 - **Option Selected:** *All or some functionality is restricted*
 - **Add Credentials:**
   - **Instruction Name:** `Reviewer Access`
-  - **Username / Phone:** `9999999999` (or `+91 9999999999`)
+  - **Username:** `reviewer.aegis`
   - **Password:** `AegisReviewer2026!`
-  - **Instructions:** `Enter phone number 9999999999 and password AegisReviewer2026! on the Unlock screen. No SMS OTP is needed.`
+  - **Instructions:** `Enter username reviewer.aegis and password AegisReviewer2026! on the Unlock screen. No phone number or SMS OTP is needed.`
 
 ---
 
@@ -99,7 +103,7 @@ Aegis contains zero third-party telemetry, no ad trackers, no analytics SDKs, an
 
 **Where in Play Console:** *Policy > App Content > Data Safety*
 
-- **Data Collected:** Phone Number (Account Management), Messages (App Functionality).
+- **Data Collected:** None (Usernames are hashed locally via SHA-256 before transmission; contact blobs are zero-knowledge encrypted). No phone numbers or personal data collected.
 - **Data Shared:** `No` (0 third-party sharing).
 - **In Transit Encryption:** `Yes`.
 - **Account Deletion:** `Yes`.

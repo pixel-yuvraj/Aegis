@@ -9,8 +9,10 @@
 ## 1. Information We Collect and How It Is Used
 
 ### A. Account Information
-- **Phone Number:** When you register an account, we collect your phone number (`+91` format) solely to establish your account identifier and enable contacts to connect with you. Phone numbers are used strictly for messaging routing and account identification.
+- **No Phone Numbers Collected:** Aegis operates as a zero-knowledge Ghost Network. We do NOT collect, store, or require phone numbers, SMS OTPs, or government IDs.
+- **Hashed Usernames (Blind Indexing):** You choose a local username on your device. The plaintext username is never sent to or stored on our servers. The app computes a client-side `SHA-256` hash of your username (`usernameHash`) solely to allow account authentication and recovery across devices without revealing your identity.
 - **Public Keys:** Cryptographic public identity keys and prekey bundles generated on your device are uploaded to our relay server to establish end-to-end encrypted messaging sessions with your contacts.
+- **Zero-Knowledge Encrypted Contact Sync:** Your contact list is encrypted locally on your device using an AEAD key derived from your master database key. The server stores an opaque, unreadable `BLOB` to allow contact restoration on new devices. We cannot decrypt or view your contact list.
 
 ### B. Encrypted Message Data
 - All message bodies, media, and conversation contents are end-to-end encrypted on your device using the **Signal Protocol (Double Ratchet + Post-Quantum Extended Triple Diffie-Hellman)** before transmission.
