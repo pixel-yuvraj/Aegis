@@ -38,8 +38,8 @@ object AegisIcons {
         verticalLineTo(11f)
     }.build()
 
-    val Refresh: ImageVector = ImageVector.Builder(
-        name = "Refresh",
+    val Key: ImageVector = ImageVector.Builder(
+        name = "Key",
         defaultWidth = 24.dp,
         defaultHeight = 24.dp,
         viewportWidth = 24f,
@@ -47,20 +47,97 @@ object AegisIcons {
     ).path(
         fill = null,
         stroke = SolidColor(Color.Black),
-        strokeLineWidth = 2f,
+        strokeLineWidth = 1.5f,
         strokeLineCap = StrokeCap.Round,
         strokeLineJoin = StrokeJoin.Round
     ) {
         moveTo(21f, 2f)
-        verticalLineTo(8f)
-        horizontalLineTo(15f)
-        moveTo(3f, 12f)
-        arcTo(9f, 9f, 0f, false, true, 20.49f, 8.15f)
-        moveTo(3f, 22f)
-        verticalLineTo(16f)
-        horizontalLineTo(9f)
-        moveTo(21f, 12f)
-        arcTo(9f, 9f, 0f, false, true, 3.51f, 15.85f)
+        lineTo(14.5f, 8.5f)
+        moveTo(21f, 2f)
+        lineTo(21f, 6f)
+        lineTo(19f, 6f)
+        lineTo(19f, 8f)
+        lineTo(17f, 8f)
+        lineTo(17f, 10f)
+        lineTo(14.5f, 8.5f)
+        moveTo(14.5f, 8.5f)
+        arcTo(5.5f, 5.5f, 0f, true, false, 3f, 14.5f)
+        arcTo(5.5f, 5.5f, 0f, false, false, 14.5f, 8.5f)
+        close()
+        moveTo(7.5f, 10.5f)
+        arcTo(1.5f, 1.5f, 0f, true, true, 7.5f, 13.5f)
+        arcTo(1.5f, 1.5f, 0f, true, true, 7.5f, 10.5f)
+        close()
+    }.build()
+
+    val Edit: ImageVector = ImageVector.Builder(
+        name = "Edit",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.5f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(17f, 3f)
+        lineTo(21f, 7f)
+        lineTo(7.5f, 20.5f)
+        lineTo(2f, 22f)
+        lineTo(3.5f, 16.5f)
+        lineTo(17f, 3f)
+        close()
+        moveTo(14f, 6f)
+        lineTo(18f, 10f)
+    }.build()
+
+    val ArrowUpward: ImageVector = ImageVector.Builder(
+        name = "ArrowUpward",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.5f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(12f, 19f)
+        lineTo(12f, 5f)
+        moveTo(5f, 12f)
+        lineTo(12f, 5f)
+        lineTo(19f, 12f)
+    }.build()
+
+    val Refresh: ImageVector = ImageVector.Builder(
+        name = "Refresh",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = SolidColor(Color.Black),
+    ) {
+        moveTo(17.65f, 6.35f)
+        curveTo(16.2f, 4.9f, 14.21f, 4f, 12f, 4f)
+        curveTo(7.58f, 4f, 4f, 7.58f, 4f, 12f)
+        curveTo(4f, 16.42f, 7.58f, 20f, 12f, 20f)
+        curveTo(15.73f, 20f, 18.84f, 17.45f, 19.73f, 14f)
+        horizontalLineTo(17.65f)
+        curveTo(16.83f, 16.33f, 14.61f, 18f, 12f, 18f)
+        curveTo(8.69f, 18f, 6f, 15.31f, 6f, 12f)
+        curveTo(6f, 8.69f, 8.69f, 6f, 12f, 6f)
+        curveTo(13.66f, 6f, 15.14f, 6.69f, 16.22f, 7.78f)
+        lineTo(13f, 11f)
+        horizontalLineTo(21f)
+        verticalLineTo(3f)
+        lineTo(17.65f, 6.35f)
+        close()
     }.build()
 
     val Copy: ImageVector = ImageVector.Builder(
@@ -156,17 +233,48 @@ object AegisIcons {
     ).path(
         fill = null,
         stroke = SolidColor(Color.Black),
-        strokeLineWidth = 2f,
+        strokeLineWidth = 1.8f,
         strokeLineCap = StrokeCap.Round,
         strokeLineJoin = StrokeJoin.Round
     ) {
-        moveTo(12f, 22f)
-        reflectiveCurveTo(20f, 18f, 20f, 12f)
+        moveTo(12f, 2f)
+        lineTo(4f, 5f)
+        verticalLineTo(11f)
+        curveTo(4f, 16.55f, 7.4f, 20.74f, 12f, 22f)
+        curveTo(16.6f, 20.74f, 20f, 16.55f, 20f, 11f)
         verticalLineTo(5f)
         lineTo(12f, 2f)
+        close()
+    }.build()
+
+    val ShieldCheck: ImageVector = ImageVector.Builder(
+        name = "ShieldCheck",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.8f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(12f, 2f)
         lineTo(4f, 5f)
-        verticalLineTo(12f)
-        reflectiveCurveTo(4f, 18f, 12f, 22f)
+        verticalLineTo(11f)
+        curveTo(4f, 16.55f, 7.4f, 20.74f, 12f, 22f)
+        curveTo(16.6f, 20.74f, 20f, 16.55f, 20f, 11f)
+        verticalLineTo(5f)
+        lineTo(12f, 2f)
+        close()
+        moveTo(10f, 15.5f)
+        lineTo(6f, 11.5f)
+        lineTo(7.41f, 10.09f)
+        lineTo(10f, 12.67f)
+        lineTo(16.59f, 6.09f)
+        lineTo(18f, 7.5f)
+        lineTo(10f, 15.5f)
         close()
     }.build()
 
@@ -224,50 +332,53 @@ object AegisIcons {
     ).path(
         fill = null,
         stroke = SolidColor(Color.Black),
-        strokeLineWidth = 2f,
+        strokeLineWidth = 1.5f,
         strokeLineCap = StrokeCap.Round,
         strokeLineJoin = StrokeJoin.Round
     ) {
-        moveTo(19.14f, 12.94f)
-        lineTo(20.75f, 11.7f)
-        arcTo(1f, 1f, 0f, false, false, 21f, 10.3f)
-        lineTo(19.5f, 7.7f)
-        arcTo(1f, 1f, 0f, false, false, 18.27f, 7.21f)
-        lineTo(16.31f, 8.01f)
-        arcTo(7.1f, 7.1f, 0f, false, false, 15f, 7.07f)
-        lineTo(14.71f, 5.05f)
-        arcTo(1f, 1f, 0f, false, false, 13.78f, 4.2f)
-        horizontalLineTo(10.22f)
-        arcTo(1f, 1f, 0f, false, false, 9.29f, 5.05f)
-        lineTo(9f, 7.07f)
-        arcTo(7.1f, 7.1f, 0f, false, false, 7.69f, 8.01f)
-        lineTo(5.73f, 7.21f)
-        arcTo(1f, 1f, 0f, false, false, 4.5f, 7.7f)
-        lineTo(3f, 10.3f)
-        arcTo(1f, 1f, 0f, false, false, 3.25f, 11.7f)
-        lineTo(4.86f, 12.94f)
-        arcTo(7.34f, 7.34f, 0f, false, false, 4.86f, 15.06f)
-        lineTo(3.25f, 16.3f)
-        arcTo(1f, 1f, 0f, false, false, 3f, 17.7f)
-        lineTo(4.5f, 20.3f)
-        arcTo(1f, 1f, 0f, false, false, 5.73f, 20.79f)
-        lineTo(7.69f, 19.99f)
-        arcTo(7.1f, 7.1f, 0f, false, false, 9f, 20.93f)
-        lineTo(9.29f, 22.95f)
-        arcTo(1f, 1f, 0f, false, false, 10.22f, 23.8f)
-        horizontalLineTo(13.78f)
-        arcTo(1f, 1f, 0f, false, false, 14.71f, 22.95f)
-        lineTo(15f, 20.93f)
-        arcTo(7.1f, 7.1f, 0f, false, false, 16.31f, 19.99f)
-        lineTo(18.27f, 20.79f)
-        arcTo(1f, 1f, 0f, false, false, 19.5f, 20.3f)
-        lineTo(21f, 17.7f)
-        arcTo(1f, 1f, 0f, false, false, 20.75f, 16.3f)
-        lineTo(19.14f, 12.94f)
+        moveTo(12f, 15f)
+        arcTo(3f, 3f, 0f, true, false, 12f, 9f)
+        arcTo(3f, 3f, 0f, false, false, 12f, 15f)
         close()
-        moveTo(12f, 15.5f)
-        arcTo(3.5f, 3.5f, 0f, true, true, 12f, 8.5f)
-        arcTo(3.5f, 3.5f, 0f, true, true, 12f, 15.5f)
+        moveTo(19.43f, 12.98f)
+        curveTo(19.47f, 12.66f, 19.5f, 12.34f, 19.5f, 12f)
+        curveTo(19.5f, 11.66f, 19.47f, 11.34f, 19.43f, 11.02f)
+        lineTo(21.54f, 9.37f)
+        curveTo(21.73f, 9.22f, 21.78f, 8.95f, 21.66f, 8.73f)
+        lineTo(19.66f, 5.27f)
+        curveTo(19.54f, 5.05f, 19.27f, 4.96f, 19.05f, 5.05f)
+        lineTo(16.56f, 6.05f)
+        curveTo(16.04f, 5.66f, 15.48f, 5.32f, 14.87f, 5.07f)
+        lineTo(14.49f, 2.42f)
+        curveTo(14.46f, 2.18f, 14.25f, 2f, 14f, 2f)
+        horizontalLineTo(10f)
+        curveTo(9.75f, 2f, 9.54f, 2.18f, 9.51f, 2.42f)
+        lineTo(9.13f, 5.07f)
+        curveTo(8.52f, 5.32f, 7.96f, 5.66f, 7.44f, 6.05f)
+        lineTo(4.95f, 5.05f)
+        curveTo(4.73f, 4.96f, 4.46f, 5.05f, 4.34f, 5.27f)
+        lineTo(2.34f, 8.73f)
+        curveTo(2.21f, 8.95f, 2.27f, 9.22f, 2.46f, 9.37f)
+        lineTo(4.57f, 11.02f)
+        curveTo(4.53f, 11.34f, 4.5f, 11.67f, 4.5f, 12f)
+        curveTo(4.5f, 12.33f, 4.53f, 12.66f, 4.57f, 12.98f)
+        lineTo(2.46f, 14.63f)
+        curveTo(2.27f, 14.78f, 2.21f, 15.05f, 2.34f, 15.27f)
+        lineTo(4.34f, 18.73f)
+        curveTo(4.46f, 18.95f, 4.73f, 19.03f, 4.95f, 18.95f)
+        lineTo(7.44f, 17.95f)
+        curveTo(7.96f, 18.34f, 8.52f, 18.68f, 9.13f, 18.93f)
+        lineTo(9.51f, 21.58f)
+        curveTo(9.54f, 21.82f, 9.75f, 22f, 10f, 22f)
+        horizontalLineTo(14f)
+        curveTo(14.25f, 22f, 14.46f, 21.82f, 14.49f, 21.58f)
+        lineTo(14.87f, 18.93f)
+        curveTo(15.48f, 18.68f, 16.04f, 18.34f, 16.56f, 17.95f)
+        lineTo(19.05f, 18.95f)
+        curveTo(19.27f, 19.03f, 19.54f, 18.95f, 19.66f, 18.73f)
+        lineTo(21.66f, 15.27f)
+        curveTo(21.78f, 15.05f, 21.73f, 14.78f, 21.54f, 14.63f)
+        lineTo(19.43f, 12.98f)
         close()
     }.build()
 
@@ -425,5 +536,157 @@ object AegisIcons {
         verticalLineTo(13f)
         moveTo(12f, 17f)
         horizontalLineTo(12.01f)
+    }.build()
+
+    val Search: ImageVector = ImageVector.Builder(
+        name = "Search",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(11f, 19f)
+        arcTo(8f, 8f, 0f, true, false, 11f, 3f)
+        arcTo(8f, 8f, 0f, false, false, 11f, 19f)
+        close()
+        moveTo(21f, 21f)
+        lineTo(16.65f, 16.65f)
+    }.build()
+
+    val VerifiedUser: ImageVector = ImageVector.Builder(
+        name = "VerifiedUser",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.5f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(12f, 1f)
+        lineTo(3f, 5f)
+        verticalLineTo(11f)
+        reflectiveCurveTo(3f, 18f, 12f, 22f)
+        reflectiveCurveTo(21f, 18f, 21f, 11f)
+        verticalLineTo(5f)
+        lineTo(12f, 1f)
+        close()
+        moveTo(10f, 15.5f)
+        lineTo(6f, 11.5f)
+        lineTo(7.41f, 10.09f)
+        lineTo(10f, 12.67f)
+        lineTo(16.59f, 6.09f)
+        lineTo(18f, 7.5f)
+        lineTo(10f, 15.5f)
+        close()
+    }.build()
+
+    val ChevronRight: ImageVector = ImageVector.Builder(
+        name = "ChevronRight",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(9f, 18f)
+        lineTo(15f, 12f)
+        lineTo(9f, 6f)
+    }.build()
+
+    val QrCodeScanner: ImageVector = ImageVector.Builder(
+        name = "QrCodeScanner",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.8f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(4f, 8f)
+        verticalLineTo(5f)
+        arcTo(1f, 1f, 0f, false, true, 5f, 4f)
+        horizontalLineTo(8f)
+
+        moveTo(16f, 4f)
+        horizontalLineTo(19f)
+        arcTo(1f, 1f, 0f, false, true, 20f, 5f)
+        verticalLineTo(8f)
+
+        moveTo(4f, 16f)
+        verticalLineTo(19f)
+        arcTo(1f, 1f, 0f, false, false, 5f, 20f)
+        horizontalLineTo(8f)
+
+        moveTo(16f, 20f)
+        horizontalLineTo(19f)
+        arcTo(1f, 1f, 0f, false, false, 20f, 19f)
+        verticalLineTo(16f)
+
+        moveTo(2f, 12f)
+        horizontalLineTo(22f)
+    }.build()
+
+    val Check: ImageVector = ImageVector.Builder(
+        name = "Check",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(20f, 6f)
+        lineTo(9f, 17f)
+        lineTo(4f, 12f)
+    }.build()
+
+    val PersonRemove: ImageVector = ImageVector.Builder(
+        name = "PersonRemove",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(16f, 21f)
+        verticalLineTo(19f)
+        arcTo(4f, 4f, 0f, false, false, 12f, 15f)
+        horizontalLineTo(5f)
+        arcTo(4f, 4f, 0f, false, false, 1f, 19f)
+        verticalLineTo(21f)
+        moveTo(8.5f, 11f)
+        arcTo(4f, 4f, 0f, true, false, 8.5f, 3f)
+        arcTo(4f, 4f, 0f, true, false, 8.5f, 11f)
+        close()
+        moveTo(17f, 11f)
+        horizontalLineTo(23f)
     }.build()
 }

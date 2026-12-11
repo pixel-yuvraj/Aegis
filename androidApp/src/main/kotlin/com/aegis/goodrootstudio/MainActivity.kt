@@ -20,92 +20,27 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.aegis.app.App
 import kotlin.math.sqrt
 
-class MainActivity : ComponentActivity(), SensorEventListener {
-
-    private var sensorManager: SensorManager? = null
-    private var accelerometer: Sensor? = null
-    private var lastShakeTime: Long = 0L
-    private val isPausedState = mutableStateOf(false)
+class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Enforce FLAG_SECURE: blocks screenshots, screen recording, and Recents task previews
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = androidx.activity.SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
         super.onCreate(savedInstanceState)
-
-        sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
-        accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
         setContent {
             App(
                 graph = (application as AegisApplication).graph,
-                isPaused = isPausedState.value,
+                isPaused = false,
             )
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        isPausedState.value = false
-        accelerometer?.let {
-            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        isPausedState.value = true
-        sensorManager?.unregisterListener(this)
-    }
-
-    override fun onSensorChanged(event: SensorEvent?) {
-        if (event == null || event.sensor.type != Sensor.TYPE_ACCELEROMETER) return
-        val x = event.values[0]
-        val y = event.values[1]
-        val z = event.values[2]
-
-        val gX = x / SensorManager.GRAVITY_EARTH
-        val gY = y / SensorManager.GRAVITY_EARTH
-        val gZ = z / SensorManager.GRAVITY_EARTH
-
-        val gForce = sqrt((gX * gX + gY * gY + gZ * gZ).toDouble()).toFloat()
-
-        // Shake threshold: ~2.5G
-        if (gForce > 2.5f) {
-            val now = System.currentTimeMillis()
-            if (now - lastShakeTime > 1500L) {
-                lastShakeTime = now
-                triggerShakePanicClose()
-            }
-        }
-    }
-
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
-        // No-op
-    }
-
-    private fun triggerShakePanicClose() {
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vibratorManager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                vibratorManager?.defaultVibrator?.vibrate(
-                    VibrationEffect.createOneShot(250, VibrationEffect.DEFAULT_AMPLITUDE),
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                @Suppress("DEPRECATION")
-                vibrator?.vibrate(250)
-            }
-        }
-
-        // Immediately sign out and lock vault without wiping data
-        runCatching {
-            (application as AegisApplication).graph.signOut()
-        }
-
-        finish()
     }
 }
 

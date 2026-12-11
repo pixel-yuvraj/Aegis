@@ -41,8 +41,8 @@ interface RelayClient {
     suspend fun fetchEnvelopes(token: String): List<MessageEnvelope>
     suspend fun ackEnvelope(token: String, envelopeId: String)
     suspend fun deleteAccount(token: String)
-    suspend fun uploadContacts(token: String, request: ContactsSyncRequest)
-    suspend fun downloadContacts(token: String): ContactsSyncResponse
+    suspend fun uploadContacts(token: String, request: ContactsSyncRequest) {}
+    suspend fun downloadContacts(token: String): ContactsSyncResponse = ContactsSyncResponse(null)
 }
 
 /** What the relay answered when a request failed. */

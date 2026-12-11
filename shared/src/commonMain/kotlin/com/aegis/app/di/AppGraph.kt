@@ -270,7 +270,6 @@ class AppGraph(private val bindings: PlatformBindings) {
             return RegistrationResult.Failed
         }
         session.contactSyncKey = realSyncKey
-        session.syncContactsFromServer(aead, relayClient)
 
         val bundle = try {
             session.engine.createIdentity()
@@ -319,6 +318,7 @@ class AppGraph(private val bindings: PlatformBindings) {
         session.phoneNumber = trimmedUser // We repurpose this field to store the local username for session tracking
         session.passwordAuthenticator = passAuth
         session.relayToken = registration.sessionToken
+        runCatching { session.syncContactsFromServer(relayClient, aead) }
         session.store.database.accountQueries.upsert(
             accountId = registration.accountId.value,
             phoneNumber = trimmedUser,
@@ -414,7 +414,6 @@ class AppGraph(private val bindings: PlatformBindings) {
         val syncKey = opened.databaseKey.contactSyncKey()
         val session = signIn(opened, dbName = dbName)
         session.contactSyncKey = syncKey
-        session.syncContactsFromServer(aead, relayClient)
         
         // Ensure the decoy session knows the username and holds passAuth_real to wipe server account
         session.phoneNumber = targetUsername
@@ -456,6 +455,9 @@ class AppGraph(private val bindings: PlatformBindings) {
         session.phoneNumber = effectiveUsername
         session.passwordAuthenticator = passAuth
         session.relayToken = token
+        if (token != null) {
+            runCatching { session.syncContactsFromServer(relayClient, aead) }
+        }
         if (loginResp != null && storedAccount == null) {
             session.store.database.accountQueries.upsert(
                 accountId = loginResp.accountId.value,

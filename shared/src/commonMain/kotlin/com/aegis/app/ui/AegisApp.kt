@@ -104,13 +104,13 @@ fun AegisApp(
                     focusManager.clearFocus()
                 })
             },
-        color = MaterialTheme.colorScheme.background
+        color = MaterialTheme.colorScheme.surface
     ) {
         if (isPaused) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
+                    .background(MaterialTheme.colorScheme.surface),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
@@ -128,6 +128,7 @@ fun AegisApp(
             }
         } else {
             Scaffold(
+                containerColor = MaterialTheme.colorScheme.surface,
                 contentWindowInsets = WindowInsets.systemBars,
             ) { insets ->
                 Box(

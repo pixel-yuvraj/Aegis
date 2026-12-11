@@ -48,7 +48,7 @@ private sealed interface PreKeyStepResult {
     data class NeedsRelayVerification(val pending: PendingPreKeyVerification) : PreKeyStepResult
 }
 
-private fun randomHexId(): String {
+internal fun randomHexId(): String {
     val bytes = secureRandomBytes(16)
     val hex = "0123456789abcdef"
     return buildString(32) {
@@ -152,6 +152,7 @@ suspend fun Session.addOrUpdateContact(
             }
             AddContactOutcome.Ready(outContactId, outConvId, outDisplayName)
         }
+        runCatching { syncContactsToServer(relayClient) }
         notifyChanged()
         outcome
     } catch (e: RelayException) {
@@ -353,11 +354,14 @@ suspend fun Session.syncMessages(
 /**
  * Updates a contact's display name and notifies observers.
  */
-suspend fun Session.renameContact(contactId: String, newDisplayName: String) {
+suspend fun Session.renameContact(contactId: String, newDisplayName: String, relayClient: RelayClient? = null) {
     val trimmed = newDisplayName.trim()
     if (trimmed.isEmpty()) return
     protocolMutex.withLock {
         store.database.contactQueries.setDisplayName(trimmed, contactId)
+    }
+    if (relayClient != null) {
+        runCatching { syncContactsToServer(relayClient) }
     }
     notifyChanged()
 }
@@ -366,7 +370,7 @@ suspend fun Session.renameContact(contactId: String, newDisplayName: String) {
  * Cryptographically severs a contact: deletes all Signal Protocol sessions, peer identity keys,
  * sender keys, message history, conversation, and contact record.
  */
-suspend fun Session.severContact(contactId: String, conversationId: String) {
+suspend fun Session.severContact(contactId: String, conversationId: String, relayClient: RelayClient? = null) {
     protocolMutex.withLock {
         val contact = store.database.contactQueries.selectById(contactId).executeAsOneOrNull()
         if (contact != null) {
@@ -377,6 +381,9 @@ suspend fun Session.severContact(contactId: String, conversationId: String) {
             store.database.conversationQueries.delete(conversationId)
             store.database.contactQueries.delete(contactId)
         }
+    }
+    if (relayClient != null) {
+        runCatching { syncContactsToServer(relayClient) }
     }
     notifyChanged()
 }
