@@ -367,7 +367,7 @@ private class InMemoryRelay : RelayClient {
     fun pendingCount(accountId: String): Int = envelopes[accountId]?.size ?: 0
 
     override suspend fun register(request: RegistrationRequest): RegistrationResponse {
-        val id = "aegis:${++counter}_${request.phoneNumber.filter { it.isDigit() }}"
+        val id = "aegis:${++counter}_${request.usernameHash.take(8)}"
         val token = "tok-$id"
         return RegistrationResponse(AccountId(id), "rec-$counter", token, Long.MAX_VALUE, false)
     }

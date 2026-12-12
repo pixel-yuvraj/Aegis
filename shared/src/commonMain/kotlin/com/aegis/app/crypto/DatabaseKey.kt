@@ -82,6 +82,24 @@ class DatabaseKey internal constructor(key: ByteArray) : AutoCloseable {
         const val SIZE = 32
 
         /**
+         * Derives a deterministic contact sync key from the user's usernameHash and password.
+         * Identical across all devices logged into by the same account.
+         */
+        fun deriveContactSyncKey(usernameHash: String, password: CharArray): ByteArray {
+            val authBytes = com.aegis.app.net.PasswordAuthenticator.derive(usernameHash, password)
+            return try {
+                Hkdf.derive(
+                    salt = "aegis.contact_sync.hkdf.v1".encodeToByteArray(),
+                    ikm = authBytes,
+                    info = "aegis.contact_sync.key.v1".encodeToByteArray(),
+                    length = 32,
+                )
+            } finally {
+                authBytes.fill(0)
+            }
+        }
+
+        /**
          * A fixed, non-secret HKDF salt.
          *
          * RFC 5869 allows an empty salt when the input keying material is already uniformly

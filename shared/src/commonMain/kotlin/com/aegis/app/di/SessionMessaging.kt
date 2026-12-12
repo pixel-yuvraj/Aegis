@@ -108,8 +108,12 @@ suspend fun Session.addOrUpdateContact(
         }
 
         val outcome = protocolMutex.withLock {
-            if (bundle != null && !engine.hasSession(peerAddress)) {
-                engine.openSession(peerAddress, bundle)
+            if (bundle != null) {
+                val existingKey = store.protocol.loadPeerIdentity(peerAddress)
+                if (existingKey == null || !existingKey.contentEquals(bundle.identityKey) || !engine.hasSession(peerAddress)) {
+                    store.protocol.savePeerIdentity(peerAddress, bundle.identityKey)
+                    engine.openSession(peerAddress, bundle)
+                }
             }
             val now = clock.nowMillis()
             val lookup = store.contactLookup(accId)
@@ -167,6 +171,52 @@ suspend fun Session.addOrUpdateContact(
 }
 
 /**
+ * Severs a contact.
+ *
+ * This cryptographically cuts ties with the contact by:
+ * 1. Destroying the Signal Protocol session records and Identity Keys.
+ * 2. Purging the local message history and conversation row.
+ * 3. Marking the contact as severed (tombstone) locally.
+ * 4. Removing the contact from the encrypted cloud backup blob.
+ *
+ * Honest scope: this makes *our* side unable to reconstruct the relationship;
+ * it cannot un-send what the contact already holds on their device.
+ */
+suspend fun Session.severContact(
+    relayClient: RelayClient,
+    targetAccountId: String,
+    clock: Clock = systemClock(),
+) {
+    val accId = targetAccountId.trim()
+    val lookup = store.contactLookup(accId)
+    val contact = store.database.contactQueries.selectByLookup(lookup).executeAsOneOrNull()
+        ?: return // Contact doesn't exist
+
+    protocolMutex.withLock {
+        store.database.transaction {
+            // Mark contact as severed locally
+            store.database.contactQueries.markSevered(
+                severedAt = clock.nowMillis(),
+                id = contact.id
+            )
+
+            // Cascade delete message history and conversation row
+            val conv = store.database.conversationQueries.selectByContact(contact.id).executeAsOneOrNull()
+            if (conv != null) {
+                store.database.messageQueries.deleteByConversation(conv.id)
+                store.database.conversationQueries.delete(conv.id)
+            }
+        }
+        // Destroy Signal protocol session state and Identity Keys (unrecoverable)
+        store.protocol.sever(accId)
+    }
+
+    // Re-sync encrypted contact list to cloud (will exclude severed contacts)
+    runCatching { syncContactsToServer(relayClient) }
+    notifyChanged()
+}
+
+/**
  * Ensures an active relay session token exists, attempting a transparent re-authentication
  * using stored credentials if the token is null or expired.
  */
@@ -205,12 +255,9 @@ suspend fun Session.sendMessage(
     val ownId = store.database.accountQueries.select().executeAsOneOrNull()?.accountId
 
     val peerAddress = ProtocolAddress(contact.accountId, ProtocolAddress.LOCAL_DEVICE_ID)
+    val existingKey = protocolMutex.withLock { store.protocol.loadPeerIdentity(peerAddress) }
     val needsSession = protocolMutex.withLock { !engine.hasSession(peerAddress) }
-    val bundle = if (needsSession) {
-        relayClient.fetchPreKeys(AccountId(contact.accountId))
-    } else {
-        null
-    }
+    val bundle = runCatching { relayClient.fetchPreKeys(AccountId(contact.accountId)) }.getOrNull()
 
     val payloadBytes = if (ownId != null) {
         encodePayload(ownId, trimmed)
@@ -234,13 +281,37 @@ suspend fun Session.sendMessage(
     }
 
     val cipherText = protocolMutex.withLock {
-        if (bundle != null && !engine.hasSession(peerAddress)) {
-            engine.openSession(peerAddress, bundle)
+        if (bundle != null) {
+            val isNewIdentity = existingKey == null || !existingKey.contentEquals(bundle.identityKey)
+            if (needsSession || isNewIdentity) {
+                store.protocol.savePeerIdentity(peerAddress, bundle.identityKey)
+                engine.openSession(peerAddress, bundle)
+            }
         }
         if (senderCertBytes != null && senderCertBytes.isNotEmpty()) {
-            engine.encryptSealed(peerAddress, senderCertBytes, payloadBytes)
+            try {
+                engine.encryptSealed(peerAddress, senderCertBytes, payloadBytes)
+            } catch (_: Throwable) {
+                if (bundle != null) {
+                    store.protocol.savePeerIdentity(peerAddress, bundle.identityKey)
+                    engine.openSession(peerAddress, bundle)
+                    engine.encryptSealed(peerAddress, senderCertBytes, payloadBytes)
+                } else {
+                    engine.encrypt(peerAddress, payloadBytes)
+                }
+            }
         } else {
-            engine.encrypt(peerAddress, payloadBytes)
+            try {
+                engine.encrypt(peerAddress, payloadBytes)
+            } catch (_: Throwable) {
+                if (bundle != null) {
+                    store.protocol.savePeerIdentity(peerAddress, bundle.identityKey)
+                    engine.openSession(peerAddress, bundle)
+                    engine.encrypt(peerAddress, payloadBytes)
+                } else {
+                    throw IllegalStateException("Failed to encrypt message")
+                }
+            }
         }
     }
 
@@ -449,9 +520,9 @@ private suspend fun Session.processPreKeyEnvelope(
         }
 
         val claimedId = payload.senderAccountId.trim()
-        val existingKey = store.protocol.loadPeerIdentity(
-            ProtocolAddress(claimedId, ProtocolAddress.LOCAL_DEVICE_ID),
-        )
+        val claimAddress = ProtocolAddress(claimedId, ProtocolAddress.LOCAL_DEVICE_ID)
+        val existingKey = store.protocol.loadPeerIdentity(claimAddress)
+
         if (existingKey != null) {
             if (!existingKey.contentEquals(peekKey)) {
                 // Identity key mismatch against an already-known peer: reject spoofing attempt.
@@ -460,7 +531,7 @@ private suspend fun Session.processPreKeyEnvelope(
             }
             store.protocol.promoteStagingSession(
                 stagingAddress,
-                ProtocolAddress(claimedId, ProtocolAddress.LOCAL_DEVICE_ID),
+                claimAddress,
             )
             val inserted = saveIncomingMessage(
                 senderAccountId = claimedId,

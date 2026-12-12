@@ -152,13 +152,13 @@ private class MockMessagingRelay : RelayClient {
     var counter = 0
 
     override suspend fun register(request: RegistrationRequest): RegistrationResponse {
-        val id = "aegis:${request.phoneNumber}"
+        val id = "aegis:${request.usernameHash.take(8)}"
         val token = "token-$id"
         return RegistrationResponse(AccountId(id), "rec-code", token, System.currentTimeMillis() + 60000, false)
     }
 
     override suspend fun login(request: LoginRequest): LoginResponse =
-        LoginResponse(AccountId("aegis:${request.phoneNumber}"), "token-${request.phoneNumber}", System.currentTimeMillis() + 60000)
+        LoginResponse(AccountId("aegis:${request.usernameHash.take(8)}"), "token-${request.usernameHash.take(8)}", System.currentTimeMillis() + 60000)
 
     override suspend fun recover(request: RecoveryRequest): LoginResponse = error("unused")
     override suspend fun senderCertificate(token: String): SenderCertificateResponse = error("unused")

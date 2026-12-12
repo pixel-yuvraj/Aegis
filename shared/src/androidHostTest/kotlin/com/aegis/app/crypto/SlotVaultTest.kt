@@ -85,7 +85,7 @@ class SlotVaultTest {
     @Test
     fun `the real password opens only the real slot`() {
         provision().let { it.real.close(); it.decoy.close() }
-        assertNotNull(vault.unlockSlot(SlotId.REAL, real)).close()
+        assertNotNull(vault.unlockSlot(SlotId.REAL, real)).databaseKey.close()
         assertNull(vault.unlockSlot(SlotId.DECOY, real))
     }
 
@@ -96,7 +96,7 @@ class SlotVaultTest {
             vault.unlockSlot(SlotId.REAL, duress),
             "the duress password reached the real slot",
         )
-        assertNotNull(vault.unlockSlot(SlotId.DECOY, duress)).close()
+        assertNotNull(vault.unlockSlot(SlotId.DECOY, duress)).databaseKey.close()
     }
 
     @Test
@@ -133,8 +133,8 @@ class SlotVaultTest {
         keys.decoy.close()
 
         val reopened = assertNotNull(vault.unlockSlot(SlotId.REAL, real))
-        assertContentEquals(provisioned, reopened.sqlCipherKey())
-        reopened.close()
+        assertContentEquals(provisioned, reopened.databaseKey.sqlCipherKey())
+        reopened.databaseKey.close()
     }
 
     @Test
@@ -269,7 +269,7 @@ class SlotVaultTest {
             assertNotNull(
                 vault.unlockSlot(SlotId.REAL, real),
                 "offset $offset turned out to be load-bearing after all",
-            ).close()
+            ).databaseKey.close()
         }
     }
 
@@ -328,13 +328,13 @@ class SlotVaultTest {
         // The database itself is never re-encrypted — the whole point of keeping the password out
         // of the database key (D5) — so the derived SQLCipher key must be byte-identical.
         val after = assertNotNull(vault.unlockSlot(SlotId.REAL, newPassword))
-        assertContentEquals(before, after.sqlCipherKey())
-        after.close()
+        assertContentEquals(before, after.databaseKey.sqlCipherKey())
+        after.databaseKey.close()
 
         assertNull(vault.unlockSlot(SlotId.REAL, real), "the old password still works")
         // The file stays the same size, and the decoy is untouched.
         assertEquals(SlotRecordCodec.FILE_SIZE, assertNotNull(storage.bytes).size)
-        assertNotNull(vault.unlockSlot(SlotId.DECOY, duress)).close()
+        assertNotNull(vault.unlockSlot(SlotId.DECOY, duress)).databaseKey.close()
     }
 
     @Test
@@ -361,7 +361,7 @@ class SlotVaultTest {
 
         assertEquals(1, storage.writeCount, "a failed password change wrote to the file")
         assertContentEquals(before, storage.bytes)
-        assertNotNull(vault.unlockSlot(SlotId.REAL, real)).close()
+        assertNotNull(vault.unlockSlot(SlotId.REAL, real)).databaseKey.close()
     }
 
     @Test
@@ -376,7 +376,7 @@ class SlotVaultTest {
         assertFailsWith<KeyVaultException> { vault.unlockSlot(SlotId.REAL, real) }
         // The decoy must survive — a duress password that suddenly opens nothing is the most
         // conspicuous possible failure, at the worst possible moment.
-        assertNotNull(vault.unlockSlot(SlotId.DECOY, duress)).close()
+        assertNotNull(vault.unlockSlot(SlotId.DECOY, duress)).databaseKey.close()
         // And the file is byte-identical, so it does not advertise that a wipe happened.
         assertContentEquals(before, storage.bytes)
         assertEquals(1, storage.writeCount)

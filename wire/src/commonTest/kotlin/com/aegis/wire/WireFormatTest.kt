@@ -63,7 +63,7 @@ class WireFormatTest {
 
     @Test
     fun `login request round-trips and encodes its authenticator as base64`() {
-        val request = LoginRequest(phoneNumber = "+15551234567", passwordAuthenticator = sampleBytes)
+        val request = LoginRequest(usernameHash = "hash123", passwordAuthenticator = sampleBytes)
         assertRoundTrips(request)
         assertEncodedAsBase64(WireJson.encodeToString(request))
     }
@@ -73,14 +73,14 @@ class WireFormatTest {
         assertRoundTrips(
             LoginResponse(AccountId("acct_1"), sessionToken = "tok", expiresAtEpochMillis = 1_700_000_000_000),
         )
-        assertRoundTrips(RecoveryRequest(phoneNumber = "+15551234567", recoveryCode = "AAAA-BBBB-CCCC-DDDD"))
+        assertRoundTrips(RecoveryRequest(usernameHash = "hash123", recoveryCode = "AAAA-BBBB-CCCC-DDDD"))
     }
 
     @Test
     fun `registration request round-trips and encodes both binary fields as base64`() {
         val request = RegistrationRequest(
             passwordAuthenticator = sampleBytes,
-            phoneNumber = "+15551234567",
+            usernameHash = "hash123",
             identityPublicKey = sampleBytes,
         )
         assertRoundTrips(request)

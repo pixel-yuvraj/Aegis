@@ -137,6 +137,8 @@ class AppGraph(private val bindings: PlatformBindings) {
         if (slotVault.isProvisioned()) return true
         val defaultVault = slotVaultFor("")
         if (defaultVault.isProvisioned()) return true
+        val lastUser = getLastUsername() ?: ""
+        if (lastUser.isNotEmpty() && slotVaultFor(lastUser).isProvisioned()) return true
         return false
     }
 
@@ -262,14 +264,13 @@ class AppGraph(private val bindings: PlatformBindings) {
         provisioned.decoy.close()
 
         val dbName = if (key == "default" || key.isEmpty()) com.aegis.app.storage.DriverFactory.DATABASE_NAME else "aegis_$key.db"
-        val realSyncKey = provisioned.real.contactSyncKey()
         val session = try {
             signIn(UnlockOutcome.Opened(SlotId.REAL, provisioned.real), dbName = dbName)
         } catch (t: Throwable) {
             rollbackProvisioning(trimmedUser)
             return RegistrationResult.Failed
         }
-        session.contactSyncKey = realSyncKey
+        session.contactSyncKey = DatabaseKey.deriveContactSyncKey(usernameHash, realPassword)
 
         val bundle = try {
             session.engine.createIdentity()
@@ -372,6 +373,7 @@ class AppGraph(private val bindings: PlatformBindings) {
                 session.phoneNumber = targetUsername
                 session.passwordAuthenticator = passAuth
                 session.relayToken = loginResp.sessionToken
+                session.contactSyncKey = DatabaseKey.deriveContactSyncKey(usernameHash, password)
                 session.store.database.accountQueries.upsert(
                     accountId = loginResp.accountId.value,
                     phoneNumber = targetUsername,
@@ -384,6 +386,10 @@ class AppGraph(private val bindings: PlatformBindings) {
                     }
                     val bundle = session.engine.generatePreKeys(20)
                     relayClient.publishPreKeys(loginResp.sessionToken, bundle)
+                }
+
+                runCatching {
+                    session.syncContactsFromServer(relayClient, aead)
                 }
 
                 saveLastUsername(targetUsername)
@@ -437,6 +443,8 @@ class AppGraph(private val bindings: PlatformBindings) {
         val storedAccount = session.store.database.accountQueries.select().executeAsOneOrNull()
         val storedUsername = storedAccount?.phoneNumber?.trim()?.takeIf { it.isNotEmpty() } ?: ""
         val effectiveUsername = targetUsername.ifEmpty { storedUsername }
+        val userHash = sha256Hex(effectiveUsername)
+        session.contactSyncKey = DatabaseKey.deriveContactSyncKey(userHash, password)
 
         if (storedUsername.isNotEmpty()) {
             if (targetUsername.isNotEmpty() && storedUsername != targetUsername) {

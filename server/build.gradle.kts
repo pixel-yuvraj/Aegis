@@ -36,5 +36,7 @@ dependencies {
     implementation(libs.ktor.server.call.logging)
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.sqldelight.sqliteDriver)
+    implementation(libs.postgresql)
+    implementation(libs.hikaricp)
     implementation(libs.logback.classic)
 }

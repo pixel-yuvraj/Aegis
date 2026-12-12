@@ -14,16 +14,6 @@ plugins {
 // libsignal, SQLCipher and Tor have no browser story, and keeping them would force
 // stub actuals for every crypto, storage and network expect declaration.
 kotlin {
-    listOf(
-        iosArm64(),
-        iosSimulatorArm64()
-    ).forEach { iosTarget ->
-        iosTarget.binaries.framework {
-            baseName = "Shared"
-            isStatic = true
-        }
-    }
-
     android {
        namespace = "com.aegis.app.shared"
        compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -93,6 +83,7 @@ kotlin {
             implementation(libs.androidxCameraLifecycle)
             implementation(libs.androidxCameraView)
             implementation(libs.mlkitBarcodeScanning)
+            implementation(libs.tor.android)
         }
         commonMain.dependencies {
             // The relay's data contract (D7). `api`, not `implementation`: the DTOs appear in this
@@ -138,10 +129,6 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.androidx.testExt.junit)
             implementation(libs.androidx.test.runner)
-        }
-        iosMain.dependencies {
-            implementation(libs.sqldelight.nativeDriver)
-            implementation(libs.ktor.client.darwin)
         }
     }
 }

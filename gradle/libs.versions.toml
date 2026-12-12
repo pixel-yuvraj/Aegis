@@ -46,6 +46,9 @@ sqldelight = "2.1.0"
 zxing = "3.5.3"
 camerax = "1.4.1"
 mlkit-barcode = "17.3.0"
+tor = "0.4.9.15"
+postgresql = "42.7.3"
+hikaricp = "5.1.0"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -147,6 +150,9 @@ androidxCameraCamera2 = { module = "androidx.camera:camera-camera2", version.ref
 androidxCameraLifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 androidxCameraView = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 mlkitBarcodeScanning = { module = "com.google.mlkit:barcode-scanning", version.ref = "mlkit-barcode" }
+tor-android = { module = "org.briarproject:tor-android", version.ref = "tor" }
+postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
+hikaricp = { module = "com.zaxxer:HikariCP", version.ref = "hikaricp" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

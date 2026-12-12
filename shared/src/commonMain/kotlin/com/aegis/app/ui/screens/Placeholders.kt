@@ -26,6 +26,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import com.aegis.app.ui.rememberInstalledDeviceApps
+import com.aegis.app.ui.rememberLauncherDisguiseState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -383,7 +386,7 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                     Surface(
                         onClick = {
                             graph.signOut()
-                            nav.resetTo(Screen.Onboarding)
+                            nav.resetTo(Screen.Login)
                         },
                         shape = CircleShape,
                         color = androidx.compose.ui.graphics.Color.White,
@@ -2157,11 +2160,311 @@ fun SettingsScreen(nav: Navigator? = null, graph: AppGraph? = null, modifier: Mo
             }
         }
 
+        // App Launcher Icon Disguise & Stealth Mode (Anti-Snatch Protection)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = androidx.compose.ui.graphics.Color.White,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            shadowElevation = 1.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "App Icon & Name Disguise",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Camouflage Aegis using the icon and title of any installed system or 3rd-party app on your device for physical anti-snatch protection.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = AegisIcons.Shield,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+
+                val (savedAlias, savedName, _) = rememberLauncherDisguiseState()
+                val applyDisguise = com.aegis.app.ui.rememberApplyDisguise()
+
+                var activeDisguiseName by remember(savedName) { mutableStateOf(savedName) }
+                var activeAlias by remember(savedAlias) { mutableStateOf(savedAlias) }
+                var showAppPicker by remember { mutableStateOf(false) }
+                var statusMessage by remember { mutableStateOf<String?>(null) }
+                var appSearchQuery by remember { mutableStateOf("") }
+
+                val isDisguised = activeAlias != "default"
+
+                val disguisePresets = remember {
+                    listOf(
+                        Triple("Default Aegis", "🛡️ Aegis", "default"),
+                        Triple("Blinkit", "⚡ Blinkit", "AliasBlinkit"),
+                        Triple("YouTube", "▶️ YouTube", "AliasYoutube"),
+                        Triple("Amazon", "🛒 Amazon", "AliasAmazon"),
+                        Triple("Myntra", "🛍️ Myntra", "AliasMyntra"),
+                        Triple("AJIO", "👗 AJIO", "AliasAjio"),
+                        Triple("PhonePe", "💳 PhonePe", "AliasPhonepe"),
+                        Triple("Canva", "🎨 Canva", "AliasCanva"),
+                        Triple("Reddit", "🤖 Reddit", "AliasReddit"),
+                        Triple("LinkedIn", "💼 LinkedIn", "AliasLinkedin"),
+                        Triple("DigiLocker", "🗂️ DigiLocker", "AliasDigilocker"),
+                        Triple("Brave", "🦁 Brave", "AliasBrave"),
+                        Triple("Flipkart", "🛍️ Flipkart", "AliasFlipkart"),
+                        Triple("Google One", "☁️ Google One", "AliasGoogleone"),
+                        Triple("Google TV", "📺 Google TV", "AliasGoogletv"),
+                        Triple("Meet", "📹 Meet", "AliasMeet"),
+                        Triple("Pinterest", "📌 Pinterest", "AliasPinterest"),
+                        Triple("BookMyShow", "🎟️ BookMyShow", "AliasBookmyshow"),
+                    )
+                }
+
+                // Current Active Status Pill
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (isDisguised) androidx.compose.ui.graphics.Color(0xFFE8F5E9) else androidx.compose.ui.graphics.Color(0xFFF5F3EE),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .border(1.dp, if (isDisguised) androidx.compose.ui.graphics.Color(0xFF4CAF50) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(if (isDisguised) androidx.compose.ui.graphics.Color(0xFF004A38) else MaterialTheme.colorScheme.primary, CircleShape),
+                        )
+                        Text(
+                            text = if (isDisguised) "Camouflaged as: $activeDisguiseName" else "Active: Default Aegis Shield",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isDisguised) androidx.compose.ui.graphics.Color(0xFF004A38) else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
+                // Action Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = { showAppPicker = true },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = androidx.compose.ui.graphics.Color.White,
+                        ),
+                        modifier = Modifier.weight(1f).height(44.dp),
+                    ) {
+                        Icon(
+                            imageVector = AegisIcons.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pick App Disguise", style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    if (isDisguised) {
+                        OutlinedButton(
+                            onClick = {
+                                applyDisguise("default", "Default Aegis")
+                                activeAlias = "default"
+                                activeDisguiseName = "Default Aegis"
+                                statusMessage = "Restored default Aegis launcher logo & app title."
+                            },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = androidx.compose.ui.graphics.Color.White,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            modifier = Modifier.weight(1f).height(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = AegisIcons.Refresh,
+                                contentDescription = "Revert",
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Revert to Default", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                statusMessage?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                // Installed / Popular Apps Disguise Modal Popup
+                if (showAppPicker) {
+                    androidx.compose.material3.BasicAlertDialog(
+                        onDismissRequest = { showAppPicker = false },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    ) {
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Select App Disguise",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = "Choose an authentic app identity to camouflage Aegis.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+
+                                // Search Field
+                                OutlinedTextField(
+                                    value = appSearchQuery,
+                                    onValueChange = { appSearchQuery = it },
+                                    placeholder = { Text("Search app disguises...") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = AegisIcons.Search,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = androidx.compose.ui.graphics.Color(0xFFF5F3EE),
+                                        unfocusedContainerColor = androidx.compose.ui.graphics.Color(0xFFF5F3EE),
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+
+                                val filteredPresets = remember(appSearchQuery, disguisePresets) {
+                                    if (appSearchQuery.isBlank()) {
+                                        disguisePresets
+                                    } else {
+                                        disguisePresets.filter { (name, _, _) -> name.contains(appSearchQuery, ignoreCase = true) }
+                                    }
+                                }
+
+                                androidx.compose.foundation.lazy.LazyColumn(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.heightIn(max = 280.dp),
+                                ) {
+                                    items(filteredPresets) { (name, label, alias) ->
+                                        val isSelected = activeAlias == alias
+                                        Surface(
+                                            onClick = {
+                                                applyDisguise(alias, name)
+                                                activeAlias = alias
+                                                activeDisguiseName = name
+                                                statusMessage = if (alias == "default") {
+                                                    "Restored default Aegis launcher logo & app title."
+                                                } else {
+                                                    "Aegis launcher identity camouflaged as '$name'."
+                                                }
+                                                showAppPicker = false
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else androidx.compose.ui.graphics.Color(0xFFF5F3EE),
+                                            border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 1,
+                                                )
+                                                Icon(
+                                                    imageVector = AegisIcons.ChevronRight,
+                                                    contentDescription = "Select",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = { showAppPicker = false },
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = androidx.compose.ui.graphics.Color.White,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                                ) {
+                                    Text("Close", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Sign Out Button
         OutlinedButton(
             onClick = {
                 graph?.signOut()
-                nav?.resetTo(Screen.Onboarding)
+                nav?.resetTo(Screen.Login)
             },
             shape = CircleShape,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

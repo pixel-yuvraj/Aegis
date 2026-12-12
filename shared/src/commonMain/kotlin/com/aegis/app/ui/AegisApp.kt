@@ -78,8 +78,13 @@ fun AegisApp(
     val nav = remember { Navigator(initialScreen) }
     val screen = nav.current
 
-    com.aegis.app.ui.navigation.AegisBackHandler(enabled = nav.canGoBack) {
-        nav.pop()
+    val canHandleBack = nav.canGoBack || screen is Screen.Login || screen is Screen.Register
+    com.aegis.app.ui.navigation.AegisBackHandler(enabled = canHandleBack) {
+        if (nav.canGoBack) {
+            nav.pop()
+        } else if (screen is Screen.Login || screen is Screen.Register) {
+            nav.resetTo(Screen.Onboarding)
+        }
     }
 
     val activeSession = graph?.session

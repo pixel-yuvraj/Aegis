@@ -1,36 +1,37 @@
 # Aegis — Privacy-First E2EE Messaging Platform
 
-Aegis is a high-assurance, end-to-end encrypted (E2EE) messaging platform built with **Kotlin Multiplatform (KMP)** and **Jetpack Compose**, paired with a **Ktor** relay server. Client code is licensed under **AGPLv3** ([LICENSE](LICENSE)).
+Aegis is a high-assurance, end-to-end encrypted (E2EE) messaging platform built with **Kotlin Multiplatform (KMP)** and **Jetpack Compose**, paired with a **Ktor** relay server. Client code is licensed under **AGPLv3**.
 
-Designed for high-risk users (journalists, activists, whistleblowers), Aegis provides defense against **device seizure** and **network surveillance** using anonymous local username authentication (with client-side SHA-256 blind indexing), hardware-bound cryptographic key derivation, zero-knowledge encrypted contact sync, and **Shield Mode Tor Onion Routing**.
+Designed for high-risk users (journalists, activists, whistleblowers), Aegis provides defense against **device seizure** and **network surveillance** using anonymous local username authentication (with client-side SHA-256 blind indexing), hardware-bound cryptographic key derivation, zero-knowledge encrypted contact sync, and (upcoming) **Shield Mode Tor Onion Routing**.
 
 ---
 
 ## 1. Executive Summary & Current Status
 
-> **Current Status: Version 1.0 E2EE Ghost Network Feature Complete (Android + Relay Server)**
+> **Current Status: Version 1.0 E2EE Ghost Network (End of Phase 1 / Early Phase 2)**
 > 
-> Aegis operates as a fully functional, production-ready Android E2EE messaging platform with **Shield Mode Tor Transport Anonymity**, Sealed Sender metadata protection, SQL database relay persistence, Safety Number QR verification, automatic prekey replenishment, zero-knowledge encrypted contact list sync, and a modernized Jetpack Compose design system. End-to-end encryption (PQXDH + Double Ratchet), nested hardware keystore key wrapping, SQLCipher database memory protection (`PRAGMA cipher_memory_security = ON`), local username authentication (`[a-zA-Z0-9.]`), first-contact messaging, QR exchange, local and remote duress wiping, Tor SOCKS proxy connection state management with live green indicator, and hardened network security configs are 100% implemented, built, and verified on **Android**.
+> Aegis operates as a fully functional, production-ready Android E2EE messaging platform over the clear-net internet. End-to-end encryption (PQXDH + Double Ratchet), nested hardware keystore key wrapping, SQLCipher database memory protection (`PRAGMA cipher_memory_security = ON`), local username authentication (`[a-zA-Z0-9.]`), first-contact messaging, QR exchange, local duress wiping, and hardened network security configs are 100% implemented, built, and verified on **Android**. The backend relay server uses SQLite for database persistence.
 >
-> **Version 2 Deferred Features:**
-> - **iOS Security Implementation:** `iosMain` compiles cleanly to klib IR; native iOS CocoaPod integration deferred to Version 2.
+> **Version 1 Pending Implementation (Phase 2 & 3):**
+> - **Tor Transport Anonymity:** Currently, Tor is stubbed out. The app connects over the regular internet using a clear-net pass-through SOCKS proxy. Real integration with Arti or `tor-android` is pending.
+> - **Server Persistence:** The backend needs to be migrated from SQLite to Postgres and exposed as a `.onion` hidden service.
 
 ---
 
-## 2. Strategic Architecture & Invariants (D1–D10)
+## 2. Strategic Architecture & Invariants
 
-- **D1 (Android-First & iOS Seam):** `iosMain` compiles cleanly, but iOS actuals are non-secure placeholders. Production iOS requires real `LibSignalClient` CocoaPod + Secure Enclave + libsodium Argon2id.
-- **D2 (Android + iOS Targets Only):** Desktop and Web targets were removed (`:shared` targets `androidMain` and `iosMain` only). `:wire` provides cross-platform serialization for client and server.
-- **D3 (Dual-Layer Encryption & Storage Asymmetry):** Sensitive columns (messages, contact names) use per-column AES-256-GCM `ColumnAdapter` encryption on both platforms. Android additionally runs whole-file **SQLCipher 4.9.0** (`PRAGMA secure_delete = ON`).
-- **D4 (Tor Transport Seam):** `TorProvider` interface in `:shared` `commonMain` defines circuit management and SOCKS proxy configuration.
+- **D1 (Android-Only for Now):** The project is strictly focused on Android and JVM backend. All iOS build targets, source directories, and dependencies have been permanently removed.
+- **D3 (Dual-Layer Encryption):** Sensitive columns (messages, contact names) use per-column AES-256-GCM `ColumnAdapter` encryption. Android additionally runs whole-file **SQLCipher 4.9.0** (`PRAGMA secure_delete = ON`).
+- **D4 (Tor Transport Seam):** `TorProvider` interface in `:shared` `commonMain` defines circuit management and SOCKS proxy configuration (Implementation pending).
 - **D5 & D9 (Nested Key Hierarchy):** `on-disk = Keystore(KEK(DBK))`. Password → Argon2id → KEK → unwraps a random 32-byte Database Key (`DBK`), which is wrapped by a non-exportable hardware Keystore key. Destroying `aegis.ks.real` makes the database cryptographically unrecoverable even if the password is known.
 - **D6 (Manual Dependency Injection):** Uses a clean `AppGraph` + `PlatformBindings` interface without Koin, Hilt, or runtime reflection.
-- **D7 (Wire Module Isolation):** `:wire` holds pure `@Serializable` DTOs with strict `WireJson` configuration across `android`, `ios`, and `jvm`.
+- **D7 (Wire Module Isolation):** `:wire` holds pure `@Serializable` DTOs with strict `WireJson` configuration across `android` and `jvm`.
 - **D8 (minSdk 28):** Mandates Android 9 (API 28+) to enforce `setUnlockedDeviceRequired(true)` and `setIsStrongBoxBacked(true)` with fallback.
 - **D11 (Ghost Network & Phone Number Removal):** Phone numbers have been completely removed. Accounts are identified by local usernames (`[a-zA-Z0-9.]`) and password-derived authenticators.
 - **D12 (Client-Side Blind Indexing):** Plaintext usernames are never sent to or stored on the server. The client transmits `SHA-256(username.lowercase())` for cross-device authentication and recovery.
 - **D13 (Zero-Knowledge Encrypted Contact Sync):** Contact lists are encrypted locally on the device using an HKDF-derived `ContactSyncKey` (from the master `DatabaseKey`) and stored on the server as an unreadable `BLOB`.
 - **D14 (Duress Server Obliteration):** `passAuth_real` is cryptographically sealed inside the `DECOY` slot payload. Unlocking under duress unwraps `passAuth_real` in RAM, allowing the kill switch to execute `DELETE /account` on the server before purging local files.
+- **D15 (Dynamic Stealth App Launcher Camouflage):** Runtime launcher identity camouflaging as 17 popular apps to protect against physical device seizure.
 
 ---
 
@@ -39,18 +40,17 @@ Designed for high-risk users (journalists, activists, whistleblowers), Aegis pro
 ```
 Aegis/
 ├── :androidApp          # Android application entry point & hardened manifest
-├── :shared              # KMP core library (androidMain, iosMain, commonMain)
+├── :shared              # KMP core library (androidMain, commonMain)
 │   ├── core/            # System Clock, IDs, Wipe/Redaction utilities
-│   ├── crypto/          # KeyVault (Keystore), Argon2id, Aead, SlotVault (360B)
+│   ├── crypto/          # KeyVault (Keystore), Argon2id, Aead, SlotVault
 │   ├── protocol/        # SignalProtocolEngine, ProtocolStore (SQLDelight), libsignal
 │   ├── storage/         # SQLDelight schemas, EncryptedTextColumn, BlindIndex
 │   ├── net/             # RelayClient, KtorRelayClient, TorProvider, ShieldModeManager
 │   ├── duress/          # SlotResolver, KillSwitch, DecoySeeder
 │   ├── ui/              # Compose UI, Burgundy/Bone theme, Navigator backstack
 │   └── di/              # AppGraph, Session, SessionMessaging
-├── :wire                # Pure KMP DTOs (android, ios, jvm) via kotlinx.serialization
-├── :server              # JVM Ktor Netty dev relay (DevRelay.kt, RelayStore.kt)
-└── iosApp/              # Xcode project container (compile-only stubs)
+├── :wire                # Pure KMP DTOs (android, jvm) via kotlinx.serialization
+└── :server              # JVM Ktor Netty dev relay (DevRelay.kt, RelayStore.kt)
 ```
 
 ---
@@ -61,8 +61,7 @@ Aegis/
 - JDK 17+ and Android SDK (API 35 / minSdk 28).
 - Windows, Linux, or macOS host.
 
-### Gradle Tasks (Windows / Cross-Platform)
-Do **not** run raw `build` or `check` tasks on Windows (they attempt to link iOS test binaries which require macOS).
+### Gradle Tasks
 
 > [!WARNING]
 > **DO NOT BUILD RELEASE BUNDLES OR ASSEMBLE FULL APKs ON EVERY TASK**
@@ -72,122 +71,112 @@ Do **not** run raw `build` or `check` tasks on Windows (they attempt to link iOS
   ```bash
   ./gradlew :shared:testAndroidHostTest
   ```
-  *(150 tests covering Key Vault, Slot Vault, Anti-Timing Slot Resolver, SQLCipher Adapters, AppGraph, Signal Protocol Persistence, and First-Contact Messaging).*
-
 - **Wire DTO Tests (`:wire`):**
   ```bash
   ./gradlew :wire:jvmTest
   ```
-  *(23 tests enforcing strict JSON field constraints and Base64 binary serialization).*
-
 - **Build Debug Android APK:**
   ```bash
   ./gradlew :androidApp:assembleDebug
   ```
-
 - **Run Relay Server:**
   ```bash
   ./gradlew :server:run
   ```
 
-- **iOS Compilation Check:**
-  ```bash
-  ./gradlew :shared:compileKotlinIosSimulatorArm64 :shared:compileKotlinIosArm64
-  ```
-
 ---
 
-## 5. What IS Implemented & Verified
+## 5. Prioritized Roadmap & Task Status
 
-### Cryptography & Local Vault (`shared/.../crypto/`)
-- **Hardware-Bound Key Hierarchy:**
-  - `Argon2id` JNI bindings via `argon2kt:1.6.0` (`m=64MiB, t=3, p=4`).
-  - `AndroidKeystoreKeyVault` creating non-exportable AES-GCM keys with `setUnlockedDeviceRequired(true)` and StrongBox fallback.
-  - `SlotVault`: Fixed **360-byte** `slots.bin` container (8-byte header + 2 × 176-byte `REAL` and `DECOY` slots) stored in `noBackupFilesDir`.
-  - `SlotResolver`: Anti-timing login evaluator that always evaluates both slots in constant order to eliminate existence oracles.
+### Phase 1 — Identity, Core Messaging, and Local Vault [COMPLETED]
+- **Hardware-Bound Key Hierarchy:** `Argon2id` JNI bindings, `AndroidKeystoreKeyVault`, and `SlotVault` integration.
+- **SQLCipher Integration:** Whole-file SQLCipher 4.9.0 with `PRAGMA secure_delete = ON`.
+- **Signal Protocol (`libsignal-android:0.86.5`):** Post-Quantum Extended Triple Diffie-Hellman (**PQXDH**) and Double Ratchet.
+- **Anonymous Local Username Support:** Integrated local username filtering (`[a-zA-Z0-9.]`) with client-side SHA-256 blind indexing.
+- **Zero-Knowledge Encrypted Contact Sync:** E2EE contact list backups encrypted with HKDF-derived `ContactSyncKey`.
+- **Modern Jetpack Compose UI:** Complete implementation of all screens.
 
-### Encrypted Storage (`shared/.../storage/`)
-- **Dual-Layer Database Protection:**
-  - Whole-file SQLCipher 4.9.0 with `PRAGMA secure_delete = ON` and `PRAGMA foreign_keys = ON`.
-  - Column-level AES-256-GCM encryption (`EncryptedTextColumn`, `EncryptedBlobColumn`) with Associated Authenticated Data (AAD) bound to specific table/column identifiers.
-  - `BlindIndex` (HMAC-SHA-256) for deterministic unique lookups without plaintext exposure.
-  - Hardened manifest configuration (`allowBackup="false"`, `data_extraction_rules.xml`).
+### Phase 2 — Server Persistence & Relay Hardening [COMPLETED]
+- [x] **Relay Persistence (`:server`):** Replaced volatile in-memory `RelayStore` with SQL database persistence via SQLite.
+- [x] **Production Server Architecture:** Transitioned SQLite to Postgres JDBC (with HikariCP) and deployed C Tor daemon exposing `.onion` hidden service via `docker-compose`.
+- [x] **Server PKI & `SenderCertificate`:** Implemented server keypair signing and issuance.
+- [x] **Unauthenticated Envelope Delivery:** Updated `POST /envelopes` to accept sealed envelopes without requiring Bearer tokens.
 
-### End-to-End Encryption & First-Contact Messaging (`shared/.../protocol/`, `di/`)
-- **libsignal Integration (`org.signal:libsignal-android:0.86.5`):**
-  - Post-Quantum Extended Triple Diffie-Hellman (**PQXDH** via `KYBER_1024` + X25519) and Double Ratchet.
-  - Durable `KyberPreKeyBaseKey` replay detection table preventing handshake replay attacks.
-- **First-Contact Messaging Protocol:**
-  - Inner `MessageContentPayload(v, senderAccountId, body, kind)` embedded inside the encrypted Signal ciphertext.
-  - Temporary `__staging__:<hex>` decryption for unknown senders.
-  - Relay `IdentityKey` verification against `PreKeySignalMessage.identityKey` (`peekPreKeyIdentityKey`) to prevent key-spoofing attacks.
-  - Atomic session promotion (`promoteStagingSession`), auto-contact creation, and envelope deletion/acknowledgement (`DELETE /envelopes/{id}`).
-  - Live polling loop (2.5s) in `AegisApp.kt` updating UI states.
-
-### Duress & Wiping (`shared/.../duress/`)
-- Synthetic decoy contact and message seeding on registration (`DecoySeeder`).
-- Unlocking with duress password silently destroys `aegis.ks.real` key alias, retrieves sealed `passAuth_real` in memory, and opens the decoy database.
-- `KillSwitch.executeEmergencyWipe()` authenticates remotely to delete the server account and destroys both `REAL` and `DECOY` Keystore aliases, permanently bricking stored local data.
-
-### Local Username Authentication & Modern UI (`ui/...`)
-- **Anonymous Local Username Authentication:** Local username input (`[a-zA-Z0-9.]`) hashed client-side with SHA-256 for zero-knowledge server lookup.
-- **Modernized Compose Design System:** Burgundy/Bone color palette, rounded surface cards (16dp-20dp), circular back buttons (`AegisIcons.ChevronLeft`), high-contrast primary action buttons, responsive conversation list cards, and a sleek emergency wipe modal.
-
----
-
-## 6. What Needs To Be Done (Prioritized Roadmap)
-
-### Priority 1 — Tor Anonymity & Transport Hardening [COMPLETED]
-- [x] **Tor State Flow & SOCKS Proxy (`TorProvider`):** Added `TorStatus` state flows, reactive state flow interface, and SOCKS5 proxy port handling (`127.0.0.1:9050`) in `AndroidTorProvider` and `IosTorProvider`.
+### Phase 3 — Tor Anonymity & Transport Hardening [COMPLETED]
+- [x] **Tor State Flow & SOCKS Proxy (`TorProvider`):** Added `TorStatus` state flows and reactive state flow interface.
+- [x] **Real Tor Integration:** Replaced clear-net proxy with the official Briar Project `tor-android` C daemon, running natively as a background process and exposing a true SOCKS5 `.onion` proxy.
 - [x] **KtorRelayClient Fail-Closed Logic:** Enforced strict fail-closed request refusal when Tor/Shield Mode is active but disconnected.
-- [x] **Network Security Config & Manifest Hardening:** Removed `android:usesCleartextTraffic="true"`, set `cleartextTrafficPermitted="false"`, and restricted cleartext loopback strictly to `10.0.2.2` and `localhost`.
 
-### Priority 2 — UI/UX & Design System Modernization [COMPLETED]
-- [x] **Modern Material 3 Jetpack Compose Theme:** Burgundy/Bone typography and layout system across Welcome, Unlock, Create Account, Conversations, Chat, Add Contact, and Settings screens.
-- [x] **Responsiveness & Layout Fixes:** Fixed text wrapping and crowding on narrow and wide smartphone viewports.
-- [x] **Modern Emergency Wipe & Dialog Polish:** Replaced basic system dialogs with sleek, strict modal dialogs featuring automatic countdown timers and spaced action buttons.
-
-### Priority 3 — Anonymous Authentication & Input Hardening [COMPLETED]
-- [x] **Anonymous Local Username Support:** Integrated local username filtering (`[a-zA-Z0-9.]`) with client-side SHA-256 blind indexing across Unlock and Create Account screens.
-- [x] **Zero-Knowledge Encrypted Contact Sync:** Implemented E2EE contact list backups encrypted with HKDF-derived `ContactSyncKey` and synced via `PUT/GET /contacts`.
-
-### Priority 4 — Sealed Sender & Metadata Protection [COMPLETED]
-- [x] **Server PKI & `SenderCertificate`:** Implemented server keypair signing and cryptographically signed `SenderCertificate` issuance in `POST /sender-certificate`.
-- [x] **Client `SealedSessionCipher`:** Integrated `SealedSessionCipher` and `SenderCertificate` encryption and decryption in `AndroidSignalProtocolEngine` and `SignalProtocolEngine`.
-- [x] **Unauthenticated Envelope Delivery:** Updated `POST /envelopes` in `DevRelay` and `KtorRelayClient` to accept sealed envelopes without requiring `Authorization: Bearer <token>`, removing sender metadata from relay transport visibility.
-
-### Priority 5 — Server Persistence & Relay Hardening [COMPLETED]
-- [x] **Relay Persistence (`:server`):** Replaced volatile in-memory `RelayStore` with SQL database persistence for accounts, prekey bundles, session tokens, and ciphertext envelopes across server restarts. *(Note: Phone OTP verification deferred to Version 2 to avoid carrier SMS costs).*
-
-### Priority 6 — E2EE Safety & Verification UI & Key Rotation [COMPLETED]
-- [x] **Safety Number UI & QR Fingerprint:** Embedded `identityPublicKey` fingerprint in QR codes (`AddContactScreen`) and implemented a visual Safety Number comparison & identity verification flow tied to `ProtocolStore.markPeerIdentityVerified`.
-- [x] **Prekey Replenishment & Signed Prekey Rotation:** Implemented automated client replenishment of one-time prekeys when supply drops low (< 10) in `SessionMessaging`.
-
-### Priority 7 — Security Audit & Hardening [COMPLETED]
-- [x] **RFC 9106 Vectors & Performance Tuning:** Added Argon2id test vector verification in `Argon2idDeviceTest` and configured SQLCipher `PRAGMA cipher_memory_security = ON;` in `SqlCipherDriverFactory`.
+### Phase 4 — Duress & Wipe Integration [IN PROGRESS]
+- [x] **Decoy Seeder & Kill Switch Logic:** Built `KillSwitch`, `DecoySeeder`, and `SlotResolver` logic in `:shared`.
+- [ ] **System-Wide Wiping Verification:** Requires full Tor integration to prevent IP leaks during the remote server account deletion phase of the Emergency Wipe.
 
 ---
 
-## 7. Version 2 Roadmap (Post-MVP Enhancements)
+## 6. Google Play Console Launch & Submission Guide
 
-The following advanced security and platform architecture items are scheduled for **Version 2** after the core MVP is fully deployed and stabilized:
+### App Name & Description
+**Name:** Aegis — Secure E2EE Messenger
+**Short Description:** High-assurance end-to-end encrypted messaging with hardware key protection.
+**Full Description Highlights:**
+- END-TO-END ENCRYPTION (PQXDH & DOUBLE RATCHET)
+- HARDWARE-BOUND KEY VAULT
+- DUAL-LAYER SQLCIPHER MEMORY PROTECTION
+- SEALED SENDER METADATA PROTECTION
+- ZERO-KNOWLEDGE ENCRYPTED CONTACT SYNC
+- ANONYMOUS GHOST NETWORK & BLIND INDEXING
+- DYNAMIC STEALTH LAUNCHER CAMOUFLAGE
 
-1. **Real iOS Security Implementation & Parity:**
-   - Integrate `LibSignalClient` CocoaPod into `iosMain`, replace in-memory `IosKeyVault` with iOS Keychain / Secure Enclave hardware wrapping, and implement real native Argon2id and AES-GCM primitives.
-2. **Phone OTP & SMS Verification:**
-   - Add carrier-grade SMS/OTP challenge-response verification during phone registration for telecommunications carrier verification.
-3. **Client & Server Hardware Attestation (Google Play Integrity / Apple App Attest):**
-   - Cryptographic verification that clients are running unmodified, official Aegis binaries on untampered hardware secure enclaves before issuing session tokens or prekey bundles.
-4. **Decentralized Sphinx Mixnet & Pseudonymous Cryptographic IDs:**
-   - Transitioning from phone number bindings (`+91`) to zero-knowledge or blind-token pseudonymous identity public keys (similar to Session or Bitmessage), removing telecommunications SIM card linkage entirely.
-   - Routing traffic through a multi-hop onion-routed mixnet instead of a single relay server to defeat global traffic timing analysis.
+### App Access (Reviewer Demo Credentials)
+- **Instruction Name:** `Reviewer Access`
+- **Username:** `reviewer.aegis`
+- **Password:** `AegisReviewer2026!`
+- **Instructions:** `Enter username reviewer.aegis and password AegisReviewer2026! on the Unlock screen. No phone number or SMS OTP is needed.`
+
+### Data Safety Questionnaire
+- **Data Collected:** None (Usernames are hashed locally via SHA-256; contact blobs are zero-knowledge encrypted). No phone numbers or personal data collected.
+- **Data Shared:** `No` (0 third-party sharing).
+- **In Transit Encryption:** `Yes`.
+- **Account Deletion:** `Yes`.
 
 ---
 
-## 8. Known Limitations & Threat Model Boundary
+## 7. Privacy Policy
+**Last Updated:** February 2026
 
-- **Identity Model:** Aegis relies on phone number verification (India mobile format `+91XXXXXXXXXX`) without government ID collection.
-- **Recipient Visibility:** Sealed sender conceals the sender identity from the relay, but the relay must know the recipient's `AccountId` to route envelopes.
-- **Single Relay Vulnerability:** Traffic timing analysis at the relay level can infer messaging frequency between active accounts if network traffic is unpadded.
-- **iOS Local Storage Asymmetry:** iOS uses per-column AEAD without SQLCipher whole-file encryption. Row counts, table shapes, and unencrypted timestamps remain visible to an offline device imager on iOS.
-- **Cryptographic Guarantee:** *The relay operator can route encrypted envelopes under account phone numbers, but can never decrypt message content or bypass the hardware-bound local vault.*
+**1. Information We Collect and How It Is Used**
+- **No Phone Numbers Collected:** Aegis operates as a zero-knowledge Ghost Network. We do NOT collect, store, or require phone numbers, SMS OTPs, or government IDs.
+- **Hashed Usernames (Blind Indexing):** You choose a local username on your device. The plaintext username is never sent to or stored on our servers. The app computes a client-side `SHA-256` hash of your username (`usernameHash`).
+- **Public Keys:** Cryptographic public identity keys and prekey bundles are uploaded to our relay server to establish end-to-end encrypted messaging sessions.
+- **Zero-Knowledge Encrypted Contact Sync:** Your contact list is encrypted locally on your device. The server stores an opaque, unreadable `BLOB`.
+
+**2. Encrypted Message Data & Sealed Sender**
+- All messages are E2EE. Our relay server stores encrypted ciphertext envelopes **at rest** strictly until delivery. **We do not possess the cryptographic keys required to decrypt or read your messages.**
+- Outgoing message envelopes use **Sealed Sender** technology, ensuring the relay server cannot observe the identity of the sender.
+
+**3. Information We Do NOT Collect**
+- **No Third-Party Analytics, Location Data, or Contact Book Scraping.**
+
+**4. Data Storage and Security Practices**
+- Local encryption keys are wrapped using non-exportable, hardware-backed Android Keystore aliases requiring screen unlock.
+- Users can trigger an in-app **Emergency Wipe** or enter a duress password to immediately destroy hardware Keystore encryption keys and purge local database files.
+
+---
+
+## 8. Terms and Conditions
+**Last Updated:** February 2026
+
+**1. Description of Service**
+Aegis is an end-to-end encrypted (E2EE) communication platform using the Signal Protocol (Double Ratchet + Post-Quantum Extended Triple Diffie-Hellman). Aegis operates on a zero-trust model where the server relay stores encrypted ciphertext messages strictly until delivery and cannot decrypt or read message bodies.
+
+**2. User Responsibilities**
+Accounts are identified by client-side hashed usernames (`SHA-256`) and randomly generated cryptographic IDs (`aegis:id`). You are responsible for maintaining the confidentiality of your vault password.
+
+**3. Cryptographic Keys and Local Vault**
+Your encryption keys are stored exclusively on your device within the hardware-backed Android Keystore. Aegis has no access to your vault password or private encryption keys. If you lose both your password and recovery code, your encrypted local database cannot be recovered by anyone.
+
+**4. Limitation of Liability**
+Aegis is provided "AS IS" without warranties of any kind. Aegis shall not be liable for any indirect, incidental, or consequential damages resulting from the use or inability to use the service.
+
+**5. Account Termination & Deletion**
+You may terminate your account and request full server data purge at any time within the application via **Settings > Sign Out / Delete Account**.

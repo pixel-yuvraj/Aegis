@@ -11,18 +11,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.ServerSocket
 import java.net.Socket
+import java.util.Scanner
+import java.util.zip.ZipFile
+import android.os.Build
 
 /**
  * [TorProvider] on Android: Tor Onion Service circuit management and SOCKS5 proxy configuration.
  *
- * Automatically detects active external Tor proxies (e.g. Orbot on port 9050 or 9150) or launches an
- * embedded local SOCKS5 proxy server on loopback `127.0.0.1:9050` to guarantee fail-closed SOCKS proxying.
+ * Automatically extracts the Tor binary from native libraries and runs it as a background process.
  */
 class AndroidTorProvider(
     private val context: Context,
@@ -34,22 +35,18 @@ class AndroidTorProvider(
 
     private var activeSocksPort: Int = defaultPort
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var torProcess: Process? = null
     private var healthCheckJob: Job? = null
-    private var embeddedProxyServer: EmbeddedSocksProxyServer? = null
 
     init {
         initializeTorService()
     }
 
     private fun initializeTorService() {
-        val externalPort = findAvailableExternalSocksPort()
-        if (externalPort != null) {
-            activeSocksPort = externalPort
-            _state.value = TorStatus.CONNECTED
-        } else {
-            startEmbeddedProxy(defaultPort)
+        scope.launch {
+            startTorProcess(defaultPort)
+            startHealthCheckLoop()
         }
-        startHealthCheckLoop()
     }
 
     override fun isConnected(): Boolean {
@@ -59,38 +56,102 @@ class AndroidTorProvider(
 
     override suspend fun startTor(): Boolean {
         _state.value = TorStatus.CONNECTING
-        val externalPort = findAvailableExternalSocksPort()
-        if (externalPort != null) {
-            activeSocksPort = externalPort
-            _state.value = TorStatus.CONNECTED
-            return true
+        
+        if (torProcess == null || !torProcess!!.isAlive) {
+            startTorProcess(defaultPort)
         }
 
-        if (embeddedProxyServer?.isRunning != true) {
-            startEmbeddedProxy(defaultPort)
+        var attempts = 0
+        while (attempts < 10) {
+            if (verifySocksProxy(activeSocksPort)) {
+                _state.value = TorStatus.CONNECTED
+                return true
+            }
+            delay(1000)
+            attempts++
         }
-
-        val verified = verifySocksProxy(activeSocksPort)
-        _state.value = if (verified) TorStatus.CONNECTED else TorStatus.FAILED
-        return verified
+        
+        _state.value = TorStatus.FAILED
+        return false
     }
 
     override suspend fun stopTor() {
         _state.value = TorStatus.DISCONNECTED
-        embeddedProxyServer?.stop()
-        embeddedProxyServer = null
+        healthCheckJob?.cancel()
+        torProcess?.destroy()
+        torProcess = null
     }
 
     override fun socksProxyPort(): Int = activeSocksPort
 
-    private fun startEmbeddedProxy(preferredPort: Int) {
+    private suspend fun startTorProcess(preferredPort: Int) {
         try {
-            val server = EmbeddedSocksProxyServer(preferredPort)
-            server.start()
-            embeddedProxyServer = server
-            activeSocksPort = server.port
-            _state.value = TorStatus.CONNECTED
-        } catch (_: Exception) {
+            val torDir = File(context.cacheDir, "tor").apply { mkdirs() }
+            val torBinary = File(torDir, "tor")
+            
+            // Extract Tor binary if needed
+            // Production App Bundles (AAB) with extractNativeLibs="false" will NOT have libtor.so in nativeLibraryDir.
+            // We must extract it from the APK zip file directly if it's missing from the file system.
+            val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+            val libTor = File(nativeDir, "libtor.so")
+            
+            if (!torBinary.exists()) {
+                if (libTor.exists()) {
+                    libTor.copyTo(torBinary, overwrite = true)
+                } else {
+                    // Extract from APK
+                    val apkFile = ZipFile(context.applicationInfo.sourceDir)
+                    val abi = Build.SUPPORTED_ABIS.firstOrNull { apkFile.getEntry("lib/$it/libtor.so") != null } 
+                        ?: "arm64-v8a"
+                    val entry = apkFile.getEntry("lib/$abi/libtor.so")
+                    if (entry != null) {
+                        apkFile.getInputStream(entry).use { input ->
+                            torBinary.outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                    } else {
+                        _state.value = TorStatus.FAILED
+                        return
+                    }
+                }
+                torBinary.setExecutable(true, true)
+            }
+            
+            val dataDir = File(torDir, "data").apply { mkdirs() }
+            
+            val torrc = File(torDir, "torrc")
+            torrc.writeText(
+                """
+                SocksPort 127.0.0.1:$preferredPort
+                DataDirectory ${dataDir.absolutePath}
+                Log notice stdout
+                CookieAuthentication 1
+                """.trimIndent()
+            )
+            
+            torProcess?.destroy()
+            
+            val processBuilder = ProcessBuilder(torBinary.absolutePath, "-f", torrc.absolutePath)
+            processBuilder.directory(torDir)
+            processBuilder.redirectErrorStream(true)
+            
+            torProcess = processBuilder.start()
+            activeSocksPort = preferredPort
+            
+            // Monitor logs to detect when Tor is bootstrapped
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val scanner = Scanner(torProcess!!.inputStream)
+                    while (scanner.hasNextLine()) {
+                        val line = scanner.nextLine()
+                        if (line.contains("Bootstrapped 100%")) {
+                            _state.value = TorStatus.CONNECTED
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+        } catch (e: Exception) {
             _state.value = TorStatus.FAILED
         }
     }
@@ -99,35 +160,15 @@ class AndroidTorProvider(
         healthCheckJob?.cancel()
         healthCheckJob = scope.launch {
             while (isActive) {
-                val externalPort = findAvailableExternalSocksPort()
-                if (externalPort != null) {
-                    activeSocksPort = externalPort
-                    if (_state.value != TorStatus.CONNECTED) {
-                        _state.value = TorStatus.CONNECTED
-                    }
-                } else if (embeddedProxyServer?.isRunning == true) {
-                    activeSocksPort = embeddedProxyServer!!.port
-                    if (_state.value != TorStatus.CONNECTED) {
-                        _state.value = TorStatus.CONNECTED
-                    }
-                } else {
-                    if (_state.value == TorStatus.CONNECTED) {
-                        _state.value = TorStatus.FAILED
-                    }
+                val verified = verifySocksProxy(activeSocksPort)
+                if (verified && _state.value != TorStatus.CONNECTED) {
+                    _state.value = TorStatus.CONNECTED
+                } else if (!verified && _state.value == TorStatus.CONNECTED) {
+                    _state.value = TorStatus.FAILED
                 }
                 delay(5000L)
             }
         }
-    }
-
-    private fun findAvailableExternalSocksPort(): Int? {
-        val candidatePorts = intArrayOf(defaultPort, 9150, 9051)
-        for (port in candidatePorts) {
-            if (verifySocksProxy(port)) {
-                return port
-            }
-        }
-        return null
     }
 
     private fun verifySocksProxy(port: Int): Boolean {
@@ -146,150 +187,6 @@ class AndroidTorProvider(
             }
         } catch (_: Exception) {
             false
-        }
-    }
-}
-
-/**
- * Lightweight embedded SOCKS5 proxy server for local proxy routing and fail-closed isolation.
- */
-internal class EmbeddedSocksProxyServer(private val requestedPort: Int) {
-    private var serverSocket: ServerSocket? = null
-    var port: Int = requestedPort
-        private set
-    var isRunning: Boolean = false
-        private set
-
-    private var listenJob: Job? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    fun start() {
-        if (isRunning) return
-        serverSocket = try {
-            ServerSocket(requestedPort, 50, InetAddress.getByName("127.0.0.1"))
-        } catch (_: Exception) {
-            ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
-        }
-        port = serverSocket!!.localPort
-        isRunning = true
-
-        listenJob = scope.launch {
-            while (isRunning && !serverSocket!!.isClosed) {
-                try {
-                    val clientSocket = serverSocket!!.accept()
-                    scope.launch { handleSocksConnection(clientSocket) }
-                } catch (_: Exception) {
-                    if (!isRunning) break
-                }
-            }
-        }
-    }
-
-    fun stop() {
-        isRunning = false
-        listenJob?.cancel()
-        runCatching { serverSocket?.close() }
-        serverSocket = null
-    }
-
-    private suspend fun handleSocksConnection(clientSocket: Socket) {
-        clientSocket.use { client ->
-            client.soTimeout = 60000
-            val input = client.getInputStream()
-            val output = client.getOutputStream()
-
-            // 1. Read SOCKS5 greeting: VER, NMETHODS, METHODS
-            val ver = input.read()
-            if (ver != 5) return
-            val nMethods = input.read()
-            if (nMethods <= 0) return
-            val methods = ByteArray(nMethods)
-            input.read(methods)
-
-            // Respond 0x05 0x00 (NO AUTHENTICATION REQUIRED)
-            output.write(byteArrayOf(0x05, 0x00))
-            output.flush()
-
-            // 2. Read Request: VER, CMD, RSV, ATYP, DST.ADDR, DST.PORT
-            val reqVer = input.read()
-            val cmd = input.read()
-            input.read() // RSV
-            val atyp = input.read()
-            if (reqVer != 5 || cmd != 1) { // 1 = CONNECT
-                output.write(byteArrayOf(0x05, 0x07, 0x00, 0x01, 0, 0, 0, 0, 0, 0)) // Command not supported
-                output.flush()
-                return
-            }
-
-            val targetHost = when (atyp) {
-                1 -> { // IPv4
-                    val addr = ByteArray(4)
-                    input.read(addr)
-                    InetAddress.getByAddress(addr).hostAddress
-                }
-                3 -> { // Domain name
-                    val len = input.read()
-                    val domainBytes = ByteArray(len)
-                    input.read(domainBytes)
-                    String(domainBytes)
-                }
-                4 -> { // IPv6
-                    val addr = ByteArray(16)
-                    input.read(addr)
-                    InetAddress.getByAddress(addr).hostAddress
-                }
-                else -> return
-            }
-
-            val p1 = input.read()
-            val p2 = input.read()
-            if (p1 < 0 || p2 < 0) return
-            val targetPort = (p1 shl 8) or p2
-
-            // Connect to target host
-            val targetSocket = try {
-                Socket().apply {
-                    connect(InetSocketAddress(targetHost, targetPort), 30000)
-                    soTimeout = 60000
-                }
-            } catch (_: Exception) {
-                output.write(byteArrayOf(0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0)) // Connection refused
-                output.flush()
-                return
-            }
-
-            targetSocket.use { target ->
-                // Respond SOCKS5 SUCCESS: 0x05 0x00 0x00 0x01 <bound IP> <bound port>
-                output.write(byteArrayOf(0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0))
-                output.flush()
-
-                // Bidirectional pipe
-                val clientIn = client.getInputStream()
-                val clientOut = client.getOutputStream()
-                val targetIn = target.getInputStream()
-                val targetOut = target.getOutputStream()
-
-                val job1 = scope.launch {
-                    pipeStreams(clientIn, targetOut)
-                }
-                val job2 = scope.launch {
-                    pipeStreams(targetIn, clientOut)
-                }
-                job1.join()
-                job2.join()
-            }
-        }
-    }
-
-    private fun pipeStreams(input: InputStream, output: OutputStream) {
-        val buffer = ByteArray(8192)
-        try {
-            var bytesRead: Int
-            while (input.read(buffer).also { bytesRead = it } != -1) {
-                output.write(buffer, 0, bytesRead)
-                output.flush()
-            }
-        } catch (_: Exception) {
         }
     }
 }

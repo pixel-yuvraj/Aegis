@@ -31,11 +31,6 @@ kotlin {
 
     jvm()
 
-    listOf(
-        iosArm64(),
-        iosSimulatorArm64(),
-    ).forEach { it.binaries.framework { baseName = "Wire"; isStatic = true } }
-
     android {
         namespace = "com.aegis.wire"
         compileSdk = libs.versions.android.compileSdk.get().toInt()

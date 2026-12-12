@@ -1,0 +1,41 @@
+version: '3.8'
+
+services:
+  relay:
+    build: .
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      - AEGIS_DB_URL=jdbc:postgresql://postgres:5432/aegis_relay
+      - POSTGRES_USER=aegis
+      - POSTGRES_PASSWORD=aegis_password
+    depends_on:
+      - postgres
+
+  postgres:
+    image: postgres:15
+    restart: always
+    environment:
+      - POSTGRES_USER=aegis
+      - POSTGRES_PASSWORD=aegis_password
+      - POSTGRES_DB=aegis_relay
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  tor:
+    image: osminogin/tor-simple
+    restart: always
+    depends_on:
+      - relay
+    volumes:
+      - tor-keys:/var/lib/tor/hidden_service/
+    command: >
+      sh -c '
+      echo "HiddenServiceDir /var/lib/tor/hidden_service/" >> /etc/tor/torrc &&
+      echo "HiddenServicePort 80 relay:8080" >> /etc/tor/torrc &&
+      tor'
+
+volumes:
+  pgdata:
+  tor-keys:

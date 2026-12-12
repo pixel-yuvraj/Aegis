@@ -18,7 +18,9 @@ internal data class SyncContact(val accountId: String, val displayName: String?)
 suspend fun Session.syncContactsToServer(relayClient: RelayClient, aead: Aead = platformAead()) {
     if (isDecoy || contactSyncKey == null || relayToken == null) return
     val dbContacts = store.database.contactQueries.selectAll().executeAsList()
-    val syncList = dbContacts.map { SyncContact(it.accountId, it.displayName) }
+    val syncList = dbContacts
+        .filter { it.severedAt == null }
+        .map { SyncContact(it.accountId, it.displayName) }
 
     val jsonStr = Json.encodeToString(syncList)
     val sealed = aead.seal(

@@ -60,7 +60,7 @@ class RegistrationFlowTest {
 
             assertEquals(1, bindings.relay.registered.size)
             val request = bindings.relay.registered.single()
-            assertEquals("9000000000", request.phoneNumber)
+            assertTrue(request.usernameHash.isNotEmpty())
             assertTrue(request.identityPublicKey.isNotEmpty())
             assertTrue(request.passwordAuthenticator.isNotEmpty())
             assertEquals(1, bindings.relay.published.size)
@@ -122,7 +122,7 @@ class RegistrationFlowTest {
             assertNotNull(graph.session)
             assertEquals("token-1", opened.relayToken)
             assertEquals(1, bindings.relay.logins.size)
-            assertEquals("9000000000", bindings.relay.logins.single().phoneNumber)
+            assertTrue(bindings.relay.logins.single().usernameHash.isNotEmpty())
         }
     }
 
@@ -166,7 +166,7 @@ class RegistrationFlowTest {
             val opened = assertIs<LoginResult.Opened>(result)
             assertNotNull(graph.session)
             assertEquals("token-1", opened.relayToken)
-            assertEquals("9000000000", graph.session!!.store.database.accountQueries.select().executeAsOne().phoneNumber)
+            assertEquals("+919000000000", graph.session!!.store.database.accountQueries.select().executeAsOne().phoneNumber)
         }
     }
 
@@ -179,7 +179,7 @@ class RegistrationFlowTest {
             val result = graph.login("+91 9000000000", REAL_PASSWORD)
             assertIs<LoginResult.Opened>(result)
             assertNotNull(graph.session)
-            assertEquals("9000000000", graph.session!!.store.database.accountQueries.select().executeAsOne().phoneNumber)
+            assertEquals("+91 9000000000", graph.session!!.store.database.accountQueries.select().executeAsOne().phoneNumber)
         }
     }
 

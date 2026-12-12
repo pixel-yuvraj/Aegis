@@ -6,6 +6,8 @@ import com.aegis.wire.PreKeyBundleResponse
 import com.aegis.wire.PreKeyBundleUpload
 import com.aegis.wire.SenderCertificateResponse
 import com.aegis.wire.WireJson
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -30,6 +32,19 @@ class RelayStore(dbUrlOverride: String? = null) {
     private val dbUrl = dbUrlOverride
         ?: System.getenv("AEGIS_DB_URL")
         ?: "jdbc:sqlite:aegis_relay.db"
+        
+    private val isPostgres = dbUrl.startsWith("jdbc:postgresql")
+
+    private val dataSource = HikariDataSource(HikariConfig().apply {
+        jdbcUrl = dbUrl
+        if (isPostgres) {
+            maximumPoolSize = 10
+            driverClassName = "org.postgresql.Driver"
+        } else {
+            maximumPoolSize = 1 // SQLite does not handle concurrent writes well
+            driverClassName = "org.sqlite.JDBC"
+        }
+    })
 
     private val serverKeyPair: KeyPair = KeyPairGenerator.getInstance("EC").apply {
         initialize(256)
@@ -73,24 +88,25 @@ class RelayStore(dbUrlOverride: String? = null) {
 
     private fun initDb() {
         runCatching {
-            DriverManager.getConnection(dbUrl).use { conn ->
+            dataSource.connection.use { conn ->
                 conn.createStatement().use { stmt ->
+                    val blobType = if (isPostgres) "BYTEA" else "BLOB"
                     stmt.execute(
                         """
                         CREATE TABLE IF NOT EXISTS accounts (
                             account_id TEXT PRIMARY KEY,
                             username_hash TEXT UNIQUE,
-                            password_auth BLOB,
-                            identity_public_key BLOB,
+                            password_auth $blobType,
+                            identity_public_key $blobType,
                             recovery_code_hash TEXT,
                             created_at BIGINT,
                             last_active_at BIGINT DEFAULT 0,
-                            encrypted_contacts BLOB
+                            encrypted_contacts $blobType
                         )
                         """.trimIndent(),
                     )
                     runCatching { stmt.execute("ALTER TABLE accounts ADD COLUMN last_active_at BIGINT DEFAULT 0") }
-                    runCatching { stmt.execute("ALTER TABLE accounts ADD COLUMN encrypted_contacts BLOB") }
+                    runCatching { stmt.execute("ALTER TABLE accounts ADD COLUMN encrypted_contacts $blobType") }
                     stmt.execute(
                         """
                         CREATE TABLE IF NOT EXISTS session_tokens (
@@ -123,7 +139,7 @@ class RelayStore(dbUrlOverride: String? = null) {
 
     private fun loadPersistedState() {
         runCatching {
-            DriverManager.getConnection(dbUrl).use { conn ->
+            dataSource.connection.use { conn ->
                 // Load Accounts
                 conn.createStatement().executeQuery("SELECT * FROM accounts").use { rs ->
                     while (rs.next()) {
@@ -221,7 +237,7 @@ class RelayStore(dbUrlOverride: String? = null) {
             account.lastActiveAtEpochMillis = now
             kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
-                    DriverManager.getConnection(dbUrl).use { conn ->
+                    dataSource.connection.use { conn ->
                         val ps = conn.prepareStatement("UPDATE accounts SET last_active_at = ? WHERE account_id = ?")
                         ps.setLong(1, now)
                         ps.setString(2, account.accountId.value)
@@ -245,7 +261,7 @@ class RelayStore(dbUrlOverride: String? = null) {
         }
         
         runCatching {
-            DriverManager.getConnection(dbUrl).use { conn ->
+            dataSource.connection.use { conn ->
                 val ps = conn.prepareStatement("DELETE FROM accounts WHERE last_active_at < ?")
                 ps.setLong(1, cutoff)
                 ps.executeUpdate()
@@ -270,7 +286,7 @@ class RelayStore(dbUrlOverride: String? = null) {
         byAccountId[account.accountId.value] = account
 
         runCatching {
-            DriverManager.getConnection(dbUrl).use { conn ->
+            dataSource.connection.use { conn ->
                 val ps = conn.prepareStatement(
                     "INSERT INTO accounts (account_id, username_hash, password_auth, identity_public_key, recovery_code_hash, created_at, last_active_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 )
@@ -294,7 +310,7 @@ class RelayStore(dbUrlOverride: String? = null) {
         byToken[token] = account
 
         runCatching {
-            DriverManager.getConnection(dbUrl).use { conn ->
+            dataSource.connection.use { conn ->
                 val ps = conn.prepareStatement("INSERT INTO session_tokens (token, account_id) VALUES (?, ?)")
                 ps.setString(1, token)
                 ps.setString(2, account.accountId.value)
@@ -312,10 +328,13 @@ class RelayStore(dbUrlOverride: String? = null) {
         account.prekeyBundle = bundle
         runCatching {
             val json = WireJson.encodeToString(bundle)
-            DriverManager.getConnection(dbUrl).use { conn ->
-                val ps = conn.prepareStatement(
-                    "INSERT OR REPLACE INTO prekey_bundles (account_id, bundle_json) VALUES (?, ?)",
-                )
+            dataSource.connection.use { conn ->
+                val upsertSql = if (isPostgres) {
+                    "INSERT INTO prekey_bundles (account_id, bundle_json) VALUES (?, ?) ON CONFLICT (account_id) DO UPDATE SET bundle_json = EXCLUDED.bundle_json"
+                } else {
+                    "INSERT OR REPLACE INTO prekey_bundles (account_id, bundle_json) VALUES (?, ?)"
+                }
+                val ps = conn.prepareStatement(upsertSql)
                 ps.setString(1, account.accountId.value)
                 ps.setString(2, json)
                 ps.executeUpdate()
@@ -358,10 +377,13 @@ class RelayStore(dbUrlOverride: String? = null) {
                 recipient.envelopes.add(envelope)
                 runCatching {
                     val json = WireJson.encodeToString(envelope)
-                    DriverManager.getConnection(dbUrl).use { conn ->
-                        val ps = conn.prepareStatement(
-                            "INSERT OR REPLACE INTO envelopes (envelope_id, recipient_account_id, envelope_json) VALUES (?, ?, ?)",
-                        )
+                    dataSource.connection.use { conn ->
+                        val upsertSql = if (isPostgres) {
+                            "INSERT INTO envelopes (envelope_id, recipient_account_id, envelope_json) VALUES (?, ?, ?) ON CONFLICT (envelope_id) DO UPDATE SET envelope_json = EXCLUDED.envelope_json"
+                        } else {
+                            "INSERT OR REPLACE INTO envelopes (envelope_id, recipient_account_id, envelope_json) VALUES (?, ?, ?)"
+                        }
+                        val ps = conn.prepareStatement(upsertSql)
                         ps.setString(1, envelope.envelopeId)
                         ps.setString(2, recipient.accountId.value)
                         ps.setString(3, json)
@@ -383,7 +405,7 @@ class RelayStore(dbUrlOverride: String? = null) {
             val removed = account.envelopes.removeIf { it.envelopeId == envelopeId }
             if (removed) {
                 runCatching {
-                    DriverManager.getConnection(dbUrl).use { conn ->
+                    dataSource.connection.use { conn ->
                         val ps = conn.prepareStatement("DELETE FROM envelopes WHERE envelope_id = ?")
                         ps.setString(1, envelopeId)
                         ps.executeUpdate()
@@ -397,7 +419,7 @@ class RelayStore(dbUrlOverride: String? = null) {
     fun saveEncryptedContacts(account: Account, blob: ByteArray) {
         account.encryptedContacts = blob
         runCatching {
-            DriverManager.getConnection(dbUrl).use { conn ->
+            dataSource.connection.use { conn ->
                 val ps = conn.prepareStatement("UPDATE accounts SET encrypted_contacts = ? WHERE account_id = ?")
                 ps.setBytes(1, blob)
                 ps.setString(2, account.accountId.value)
@@ -407,6 +429,18 @@ class RelayStore(dbUrlOverride: String? = null) {
     }
 
     fun getEncryptedContacts(account: Account): ByteArray? {
+        if (account.encryptedContacts == null) {
+            runCatching {
+                dataSource.connection.use { conn ->
+                    val ps = conn.prepareStatement("SELECT encrypted_contacts FROM accounts WHERE account_id = ?")
+                    ps.setString(1, account.accountId.value)
+                    val rs = ps.executeQuery()
+                    if (rs.next()) {
+                        account.encryptedContacts = rs.getBytes("encrypted_contacts")
+                    }
+                }
+            }
+        }
         return account.encryptedContacts
     }
 
@@ -468,7 +502,7 @@ class RelayStore(dbUrlOverride: String? = null) {
         account.encryptedContacts = null
 
         runCatching {
-            DriverManager.getConnection(dbUrl).use { conn ->
+            dataSource.connection.use { conn ->
                 conn.prepareStatement("DELETE FROM accounts WHERE account_id = ?").use { ps ->
                     ps.setString(1, account.accountId.value)
                     ps.executeUpdate()

@@ -61,7 +61,6 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
     var duressVisible by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var recoveryCode by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -96,64 +95,19 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
             Spacer(Modifier.height(24.dp))
         }
 
-        if (recoveryCode != null) {
-            val code = recoveryCode!!
-            Text(
-                text = "Your Recovery Code",
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Write this down and keep it somewhere safe. It is shown once and never stored on this device or by the relay — it is the only way back into the account if the password is lost.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(24.dp))
-
-            androidx.compose.material3.Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Text(
-                        text = code,
-                        style = com.aegis.app.ui.theme.AegisFingerprintStyle,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            Button(
-                onClick = { nav.resetTo(Screen.Conversations) },
-                shape = RoundedCornerShape(100.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-            ) {
-                Text("I have saved it — continue", style = MaterialTheme.typography.labelLarge)
-            }
-        } else {
-            // Title & Subtitle
-            Text(
-                text = "Create Account",
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Set up your vault and optional decoy password.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(24.dp))
+        // Title & Subtitle
+        Text(
+            text = "Create Account",
+            style = MaterialTheme.typography.displaySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Set up your vault and optional decoy password.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(24.dp))
 
             if (graph == null) {
                 Text(
@@ -371,7 +325,9 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
                                             username = username.trim(),
                                         )
                                         when (result) {
-                                            is RegistrationResult.Registered -> recoveryCode = result.recoveryCode
+                                            is RegistrationResult.Registered -> {
+                                                nav.resetTo(Screen.Conversations)
+                                            }
                                             RegistrationResult.AlreadyProvisioned ->
                                                 error = "An account with username '${username.trim()}' already exists on this device."
                                             is RegistrationResult.ServerAccountExists ->
@@ -428,7 +384,6 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
             }
         }
     }
-}
 
 /**
  * Login: password unlocks the local vault (real or decoy).
@@ -454,28 +409,32 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
     ) {
         // Top Navigation & Title
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (nav.canGoBack) {
-                IconButton(
-                    onClick = nav::pop,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = CircleShape,
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
-                            shape = CircleShape,
-                        ),
-                ) {
-                    Icon(
-                        imageVector = AegisIcons.ChevronLeft,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp),
+            IconButton(
+                onClick = {
+                    if (nav.canGoBack) {
+                        nav.pop()
+                    } else {
+                        nav.resetTo(Screen.Onboarding)
+                    }
+                },
+                modifier = Modifier
+                    .size(44.dp)
+                    .background(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = CircleShape,
                     )
-                }
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f),
+                        shape = CircleShape,
+                    ),
+            ) {
+                Icon(
+                    imageVector = AegisIcons.ChevronLeft,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
