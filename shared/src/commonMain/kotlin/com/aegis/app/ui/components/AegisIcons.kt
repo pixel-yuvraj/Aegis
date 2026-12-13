@@ -652,15 +652,15 @@ object AegisIcons {
         viewportWidth = 24f,
         viewportHeight = 24f
     ).path(
-        fill = null,
-        stroke = SolidColor(Color.Black),
-        strokeLineWidth = 2f,
-        strokeLineCap = StrokeCap.Round,
-        strokeLineJoin = StrokeJoin.Round
+        fill = SolidColor(Color.Black),
     ) {
-        moveTo(20f, 6f)
-        lineTo(9f, 17f)
-        lineTo(4f, 12f)
+        moveTo(9f, 16.17f)
+        lineTo(4.83f, 12f)
+        lineTo(3.41f, 13.41f)
+        lineTo(9f, 19f)
+        lineTo(21f, 7f)
+        lineTo(19.59f, 5.59f)
+        close()
     }.build()
 
     val PersonRemove: ImageVector = ImageVector.Builder(

@@ -25,16 +25,13 @@ services:
 
   tor:
     image: osminogin/tor-simple
+    user: root
     restart: always
     depends_on:
       - relay
     volumes:
       - tor-keys:/var/lib/tor/hidden_service/
-    command: >
-      sh -c '
-      echo "HiddenServiceDir /var/lib/tor/hidden_service/" >> /etc/tor/torrc &&
-      echo "HiddenServicePort 80 relay:8080" >> /etc/tor/torrc &&
-      tor'
+    command: sh -c "mkdir -p /var/lib/tor/hidden_service && chmod 700 /var/lib/tor/hidden_service && echo 'HiddenServiceDir /var/lib/tor/hidden_service/' > /etc/tor/torrc && echo 'HiddenServicePort 80 relay:8080' >> /etc/tor/torrc && tor"
 
 volumes:
   pgdata:

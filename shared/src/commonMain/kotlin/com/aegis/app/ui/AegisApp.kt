@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.aegis.app.di.AppGraph
 import com.aegis.app.di.syncMessages
 import com.aegis.app.ui.components.AegisLogo
+import com.aegis.app.ui.components.TorStatusBar
 import com.aegis.app.ui.navigation.Navigator
 import com.aegis.app.ui.navigation.Screen
 import com.aegis.app.ui.screens.AddContactScreen
@@ -83,6 +85,7 @@ fun AegisApp(
         if (nav.canGoBack) {
             nav.pop()
         } else if (screen is Screen.Login || screen is Screen.Register) {
+            graph?.signOut()
             nav.resetTo(Screen.Onboarding)
         }
     }
@@ -95,10 +98,49 @@ fun AegisApp(
                     withContext(Dispatchers.Default) {
                         activeSession.syncMessages(graph.relayClient)
                     }
+                }.onFailure { t ->
+                    if (t is com.aegis.app.di.AccountUnauthorizedException) {
+                        graph.handleUnauthorizedAccount()
+                    }
                 }
                 delay(2500L)
             }
         }
+    }
+
+    val unauthorizedEventState = graph?.unauthorizedAccountEvent?.collectAsState()
+    val unauthorizedEvent = unauthorizedEventState?.value
+
+    if (unauthorizedEvent != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                graph?.clearUnauthorizedAccountEvent()
+                nav.resetTo(Screen.Onboarding)
+            },
+            title = {
+                Text(
+                    text = "Account Unauthorized",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = unauthorizedEvent,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        graph?.clearUnauthorizedAccountEvent()
+                        nav.resetTo(Screen.Onboarding)
+                    }
+                ) {
+                    Text("OK", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                }
+            }
+        )
     }
 
     Surface(
@@ -136,24 +178,31 @@ fun AegisApp(
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentWindowInsets = WindowInsets.systemBars,
             ) { insets ->
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(insets)
                         .consumeWindowInsets(insets)
-                        .imePadding(),
-                    contentAlignment = Alignment.TopCenter
                 ) {
-                    val content = Modifier.widthIn(max = 600.dp)
-                    when (screen) {
-                        Screen.Onboarding -> OnboardingScreen(nav, content)
-                        Screen.Register -> RegisterScreen(nav, graph, content)
-                        Screen.Login -> LoginScreen(nav, graph, content)
-                        Screen.Conversations -> ConversationsScreen(nav, graph, content)
-                        is Screen.Chat -> ChatScreen(nav, graph, screen, content)
-                        Screen.AddContact -> AddContactScreen(nav, graph, content)
-                        Screen.Groups -> GroupsScreen(nav, content)
-                        Screen.Settings -> SettingsScreen(nav, graph, content)
+                    TorStatusBar(torProvider = graph?.torProvider)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .weight(1f),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        val content = Modifier.widthIn(max = 600.dp)
+                        when (screen) {
+                            Screen.Onboarding -> OnboardingScreen(nav, content)
+                            Screen.Register -> RegisterScreen(nav, graph, content)
+                            Screen.Login -> LoginScreen(nav, graph, content)
+                            Screen.Conversations -> ConversationsScreen(nav, graph, content)
+                            is Screen.Chat -> ChatScreen(nav, graph, screen, content)
+                            Screen.AddContact -> AddContactScreen(nav, graph, content)
+                            Screen.Groups -> GroupsScreen(nav, content)
+                            Screen.Settings -> SettingsScreen(nav, graph, content)
+                        }
                     }
                 }
             }

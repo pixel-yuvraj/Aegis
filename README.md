@@ -180,3 +180,59 @@ Aegis is provided "AS IS" without warranties of any kind. Aegis shall not be lia
 
 **5. Account Termination & Deletion**
 You may terminate your account and request full server data purge at any time within the application via **Settings > Sign Out / Delete Account**.
+
+---
+
+## 9. ☁️ Server Deployment & Maintenance Log (AWS EC2)
+
+This section documents the transition to our permanent production server infrastructure, capturing critical architecture decisions and bug fixes for future maintenance.
+
+### 9.1 Infrastructure Shift: Oracle Free Tier to AWS EC2
+*   **Original Plan:** Oracle Cloud Always Free (Mumbai).
+*   **Issue:** Encountered permanent `Out of capacity for shape VM.Standard.E2.1.Micro` and Ampere flex shapes across all fault domains due to extreme capacity hoarding in the Mumbai data center.
+*   **Resolution:** Migrated to **AWS EC2 (Mumbai `ap-south-1`)**. Deployed a `t2.micro` / `t3.micro` instance running **Ubuntu 24.04 LTS**. AWS guarantees zero capacity errors and instant deployment.
+
+### 9.2 Build Constraints: Overcoming 1GB RAM Limits (OOM Kills)
+*   **Issue:** The initial `docker-compose up --build` command crashed with `Gradle build daemon disappeared unexpectedly` and `return code: 1`. 
+*   **Cause:** Linux Out-Of-Memory (OOM) killer. The heavy Kotlin Multiplatform (KMP) compiler attempted to allocate up to 4GB of RAM (`-Xmx4096M`) on a 1GB AWS instance.
+*   **Resolution:**
+    1.  **System Level:** Created and activated a 2GB virtual memory Swap file (`fallocate -l 2G /swapfile`, `mkswap`, `swapon`).
+    2.  **Application Level:** Edited the `Dockerfile` to strictly constrain Gradle JVM memory usage via `RUN ./gradlew :server:installDist --no-daemon -Dorg.gradle.jvmargs="-Xmx512m"`.
+
+### 9.3 Container Tooling: Legacy vs Modern Docker Compose
+*   **Issue:** After a successful build, container recreation triggered a Python crash: `KeyError: 'ContainerConfig'` inside `compose/service.py`.
+*   **Cause:** Ubuntu 24.04 `apt-get` installs an ancient, deprecated Python-based `docker-compose` (v1.29.2). The legacy parser fails when reading modernized Docker container configs.
+*   **Resolution:** 
+    *   Purged stale containers (`docker rm -f $(docker ps -aq)`).
+    *   Bypassed `apt` and directly downloaded the official Go-based **Docker Compose V2** binary (`v2.29.2`) to `/usr/local/bin/docker-compose`.
+    *   Moved from hyphenated command (`docker-compose`) to the modern, stable architecture.
+
+### 9.4 Tor Hidden Service Quirks & Permissions
+*   **Issue 1 (Parsing):** Tor rejected the `torrc` config with `Unparseable address in hidden service port configuration` when passed the Docker internal DNS name (e.g., `HiddenServicePort 80 relay:8080`).
+    *   **Fix:** Tor strictly demands numeric IPs. Added `network_mode: "service:relay"` to the Tor container to attach it directly to the Ktor container's network stack, allowing Tor to route to `127.0.0.1:8080` internally.
+*   **Issue 2 (Permissions):** Tor repeatedly restarted with `Permissions on directory /var/lib/tor/hidden_service/ are too permissive` or `is not owned by this user (tor, 100) but by root (0)`.
+    *   **Fix:** Mapped the Tor container user to `root` (`user: root` in YAML) and injected a startup script `sh -c "mkdir -p ... && chmod 700 ... && tor -f /etc/tor/torrc"` to forcibly guarantee pristine file ownership before Tor bootstraps.
+
+### 9.5 Database Connectivity: PostgreSQL SCRAM Authentication
+*   **Issue:** Ktor backend threw HTTP 500 `SERVER_ERROR` during app sign-up. Docker logs revealed `Caused by: org.postgresql.util.PSQLException: The server requested SCRAM-based authentication, but no password was provided.`
+*   **Cause:** HikariCP was provided the JDBC connection string (`AEGIS_DB_URL`) but lacked explicit `username` and `password` variables in its `HikariConfig`.
+*   **Resolution:** Modified `RelayStore.kt` to inject credentials dynamically:
+    ```kotlin
+    username = System.getenv("POSTGRES_USER") ?: "aegis"
+    password = System.getenv("POSTGRES_PASSWORD") ?: "aegis_password"
+    ```
+
+### 9.6 AWS Terminal Best Practices
+*   **Issue:** The AWS EC2 Instance Connect (browser terminal) double-pastes clipboard contents when using `Ctrl+V`, mangling multi-line YAML files and throwing syntax errors.
+*   **Resolution:** 
+    1. Always use `Shift+Insert` (or `Fn+Shift+Delete` on Lenovo keyboards) to paste into the browser terminal.
+    2. Alternatively, bypass the browser entirely and use Windows PowerShell (`ssh -i key.pem ubuntu@ip`) which handles clipboards correctly.
+    3. Use single-line Base64 injection for complex configs: `echo "dmVyc2lvbj..." | base64 -d > docker-compose.yml`.
+
+### Future Updates (Cheatsheet)
+To deploy new Ktor server updates to AWS without losing the PostgreSQL database or changing the `.onion` address:
+```bash
+cd ~/Aegis
+git pull
+sudo docker-compose up --build -d
+```

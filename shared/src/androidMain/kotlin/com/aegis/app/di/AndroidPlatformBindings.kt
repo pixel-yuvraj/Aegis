@@ -41,6 +41,11 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
         AndroidTorProvider(appContext)
     }
 
+    init {
+        // Eagerly initialize TorProvider at startup so Tor begins bootstrapping immediately
+        _torProvider
+    }
+
     override fun keyVault(): KeyVault = platformKeyVault()
 
     override fun argon2id(): Argon2id = platformArgon2id()
@@ -64,11 +69,13 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
     override fun relayClient(): RelayClient {
         val prefs = appContext.getSharedPreferences("aegis_net_prefs", Context.MODE_PRIVATE)
         val customIp = prefs.getString("relay_ip", null)?.trim()
+        val isCustom = !customIp.isNullOrEmpty()
         val hostUrl = when {
             customIp.isNullOrEmpty() -> DEFAULT_RELAY_URL
             customIp.startsWith("http://") || customIp.startsWith("https://") -> customIp
             else -> "http://$customIp:8080"
         }
+        val isOnion = hostUrl.contains(".onion")
         val socksPort = _torProvider.socksProxyPort()
         val okHttpClient = try {
             HttpClient(OkHttp) {
@@ -79,8 +86,10 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
                     socketTimeoutMillis = 60_000L
                 }
                 engine {
-                    config {
-                        proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort)))
+                    if (isOnion || !isCustom) {
+                        config {
+                            proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort)))
+                        }
                     }
                 }
             }
@@ -96,8 +105,8 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
         }
         return KtorRelayClient(
             baseUrl = hostUrl,
-            torProvider = _torProvider,
-            requireTor = true,
+            torProvider = if (isOnion) _torProvider else null,
+            requireTor = isOnion,
             client = okHttpClient,
         )
     }
@@ -105,6 +114,6 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
     override fun torProvider(): TorProvider = _torProvider
 
     companion object {
-        const val DEFAULT_RELAY_URL = "https://aegis-relay-xiu7.onrender.com"
+        const val DEFAULT_RELAY_URL = "http://lrqf2tgw5rvb5dc2qyheb5ba6wknfozokhy2eoyx6dy5twnuihl4vtad.onion"
     }
 }

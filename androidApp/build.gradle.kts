@@ -53,6 +53,7 @@ android {
             excludes += "**/*.dll"
         }
         jniLibs {
+            useLegacyPackaging = true
             // libsignal's testing-build JNI lives under lib/<abi>/libsignal_jni_testing.so and
             // must never reach a device.
             excludes += "**/libsignal_jni_testing.so"

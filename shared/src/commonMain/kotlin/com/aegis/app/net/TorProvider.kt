@@ -22,6 +22,9 @@ interface TorProvider {
     /** Reactive state flow representing current Tor connection status. */
     val state: StateFlow<TorStatus>
 
+    /** Progress percentage (0 to 100) of Tor bootstrapping. */
+    val bootstrapProgress: StateFlow<Int>
+
     /** Whether the Tor daemon is running and connected to the Onion network. */
     fun isConnected(): Boolean
 

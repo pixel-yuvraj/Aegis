@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.launch
 
 /**
  * The object graph (decision D6).
@@ -148,11 +149,10 @@ class AppGraph(private val bindings: PlatformBindings) {
         return slotVaultFor(username).isProvisioned()
     }
 
-    fun signIn(
+    fun createSession(
         opened: UnlockOutcome.Opened,
         dbName: String = com.aegis.app.storage.DriverFactory.DATABASE_NAME,
     ): Session {
-        signOut()
         val store = opened.databaseKey.use { key ->
             AegisStore.open(key, bindings.driverFactory(dbName))
         }
@@ -162,7 +162,21 @@ class AppGraph(private val bindings: PlatformBindings) {
             store.close()
             throw t
         }
-        return Session(opened.slot, store, engine).also { session = it }
+        return Session(opened.slot, store, engine)
+    }
+
+    fun attachSession(s: Session) {
+        signOut()
+        this.session = s
+    }
+
+    fun signIn(
+        opened: UnlockOutcome.Opened,
+        dbName: String = com.aegis.app.storage.DriverFactory.DATABASE_NAME,
+    ): Session {
+        val s = createSession(opened, dbName)
+        attachSession(s)
+        return s
     }
 
     /**
@@ -418,63 +432,101 @@ class AppGraph(private val bindings: PlatformBindings) {
         }
 
         val syncKey = opened.databaseKey.contactSyncKey()
-        val session = signIn(opened, dbName = dbName)
-        session.contactSyncKey = syncKey
+        val candidateSession = createSession(opened, dbName = dbName)
+        candidateSession.contactSyncKey = syncKey
         
         // Ensure the decoy session knows the username and holds passAuth_real to wipe server account
-        session.phoneNumber = targetUsername
+        candidateSession.phoneNumber = targetUsername
         if (opened.extraPayload != null) {
-            session.passwordAuthenticator = opened.extraPayload
+            candidateSession.passwordAuthenticator = opened.extraPayload
         }
 
-        if (!session.isDecoy && !session.engine.isRegistered()) {
+        if (!candidateSession.isDecoy && !candidateSession.engine.isRegistered()) {
             runCatching {
-                session.engine.createIdentity()
-                val bundle = session.engine.generatePreKeys(20)
-                session.relayToken?.let { token ->
+                candidateSession.engine.createIdentity()
+                val bundle = candidateSession.engine.generatePreKeys(20)
+                candidateSession.relayToken?.let { token ->
                     relayClient.publishPreKeys(token, bundle)
                 }
             }
         }
-        if (session.isDecoy) {
-            return LoginResult.Opened(session, null)
+        if (candidateSession.isDecoy) {
+            attachSession(candidateSession)
+            return LoginResult.Opened(candidateSession, null)
         }
 
-        val storedAccount = session.store.database.accountQueries.select().executeAsOneOrNull()
+        val storedAccount = candidateSession.store.database.accountQueries.select().executeAsOneOrNull()
         val storedUsername = storedAccount?.phoneNumber?.trim()?.takeIf { it.isNotEmpty() } ?: ""
         val effectiveUsername = targetUsername.ifEmpty { storedUsername }
         val userHash = sha256Hex(effectiveUsername)
-        session.contactSyncKey = DatabaseKey.deriveContactSyncKey(userHash, password)
+        candidateSession.contactSyncKey = DatabaseKey.deriveContactSyncKey(userHash, password)
 
         if (storedUsername.isNotEmpty()) {
             if (targetUsername.isNotEmpty() && storedUsername != targetUsername) {
-                signOut()
+                candidateSession.close()
                 return LoginResult.Rejected
             }
         }
 
         val passAuth = PasswordAuthenticator.derive(sha256Hex(effectiveUsername), password)
-        val loginResp = try {
-            relayClient.login(LoginRequest(sha256Hex(effectiveUsername), passAuth))
-        } catch (t: Throwable) {
-            null
-        }
-        val token = loginResp?.sessionToken
-        session.phoneNumber = effectiveUsername
-        session.passwordAuthenticator = passAuth
-        session.relayToken = token
-        if (token != null) {
-            runCatching { session.syncContactsFromServer(relayClient, aead) }
-        }
-        if (loginResp != null && storedAccount == null) {
-            session.store.database.accountQueries.upsert(
-                accountId = loginResp.accountId.value,
-                phoneNumber = effectiveUsername,
-                registeredAt = com.aegis.app.core.systemClock().nowMillis(),
-            )
-        }
+        candidateSession.phoneNumber = effectiveUsername
+        candidateSession.passwordAuthenticator = passAuth
+        candidateSession.relayToken = null
+        
         saveLastUsername(effectiveUsername)
-        return LoginResult.Opened(session, token)
+        attachSession(candidateSession)
+        
+        // Asynchronously authenticate with the relay server to avoid blocking the UI login flow.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            try {
+                val token = candidateSession.ensureRelayToken(relayClient)
+                if (token != null) {
+                    candidateSession.syncContactsFromServer(relayClient, aead)
+                }
+            } catch (e: AccountUnauthorizedException) {
+                handleUnauthorizedAccount("Account is not registered on this server. Local data wiped.")
+            } catch (t: Throwable) {
+                // Ignore network errors in background; user is already logged in locally.
+            }
+        }
+
+        return LoginResult.Opened(candidateSession, null)
+    }
+
+    private val _unauthorizedAccountEvent = MutableStateFlow<String?>(null)
+    val unauthorizedAccountEvent: StateFlow<String?> = _unauthorizedAccountEvent.asStateFlow()
+
+    suspend fun handleUnauthorizedAccount(message: String = "Your account is not registered on this server. All local data for this account has been wiped.") {
+        val currentUsername = session?.phoneNumber ?: getLastUsername() ?: ""
+        if (currentUsername.isNotEmpty()) {
+            triggerLocalWipe(currentUsername)
+        }
+        signOut()
+        _unauthorizedAccountEvent.value = message
+    }
+
+    fun clearUnauthorizedAccountEvent() {
+        _unauthorizedAccountEvent.value = null
+    }
+
+    suspend fun triggerLocalWipe(username: String) {
+        val key = resolveStorageKey(username)
+        val aliasPrefix = if (key == "default" || key.isEmpty()) "aegis.ks" else "aegis.ks.$key"
+        val name = if (key == "default" || key.isEmpty()) "slots.bin" else "slots_$key.bin"
+
+        runCatching { keyVault.destroyKey("$aliasPrefix.real") }
+        runCatching { keyVault.destroyKey("$aliasPrefix.decoy") }
+
+        runCatching { bindings.slotVaultStorage().delete() }
+        runCatching { bindings.slotVaultStorage(name).delete() }
+        val dbName = if (key == "default" || key.isEmpty()) com.aegis.app.storage.DriverFactory.DATABASE_NAME else "aegis_$key.db"
+        runCatching { bindings.slotVaultStorage(dbName).delete() }
+        runCatching { bindings.slotVaultStorage("$dbName-journal").delete() }
+        runCatching { bindings.slotVaultStorage("$dbName-wal").delete() }
+        if (username == getLastUsername()) {
+            runCatching { bindings.slotVaultStorage("last_username.txt").delete() }
+            lastUsername = null
+        }
     }
 
     /** Overload for backward compatibility. */
@@ -563,6 +615,8 @@ sealed interface LoginResult {
     data class Opened(val session: Session, val relayToken: String?) : LoginResult
     /** Neither slot matched the password. */
     data object Rejected : LoginResult
+    /** Account does not exist on relay server (e.g. registered on previous server). */
+    data class AccountUnauthorized(val message: String = "Account is not registered on this server. Local data wiped.") : LoginResult
     /** Server connection timed out or network error occurred. */
     data object NetworkError : LoginResult
     /** Keystore or device state issue (e.g. device locked). */

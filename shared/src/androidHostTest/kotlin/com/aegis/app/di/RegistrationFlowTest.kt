@@ -208,6 +208,8 @@ private class FlowBindings : PlatformBindings {
 private object FlowTorProvider : com.aegis.app.net.TorProvider {
     override val state: kotlinx.coroutines.flow.StateFlow<com.aegis.app.net.TorStatus> =
         kotlinx.coroutines.flow.MutableStateFlow(com.aegis.app.net.TorStatus.CONNECTED)
+    override val bootstrapProgress: kotlinx.coroutines.flow.StateFlow<Int> =
+        kotlinx.coroutines.flow.MutableStateFlow(100)
     override fun isConnected(): Boolean = true
     override suspend fun startTor(): Boolean = true
     override suspend fun stopTor() {}

@@ -18,6 +18,8 @@ import com.aegis.wire.PreKeyBundleResponse
 import com.aegis.wire.WireJson
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 
 internal class PendingPreKeyVerification(
@@ -216,6 +218,8 @@ suspend fun Session.severContact(
     notifyChanged()
 }
 
+class AccountUnauthorizedException(message: String = "Account is not authorized on this relay server.") : Exception(message)
+
 /**
  * Ensures an active relay session token exists, attempting a transparent re-authentication
  * using stored credentials if the token is null or expired.
@@ -225,9 +229,25 @@ suspend fun Session.ensureRelayToken(relayClient: RelayClient): String? {
     val phone = phoneNumber ?: return null
     val passAuth = passwordAuthenticator ?: return null
     return try {
-        val resp = relayClient.login(LoginRequest(phone, passAuth))
+        val userHash = com.aegis.app.crypto.Sha256.digest(phone.encodeToByteArray()).joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
+        val resp = relayClient.login(LoginRequest(userHash, passAuth))
         relayToken = resp.sessionToken
+        
+        val storedAccount = store.database.accountQueries.select().executeAsOneOrNull()
+        if (storedAccount == null) {
+            store.database.accountQueries.upsert(
+                accountId = resp.accountId.value,
+                phoneNumber = phone,
+                registeredAt = com.aegis.app.core.systemClock().nowMillis(),
+            )
+        }
+        
         resp.sessionToken
+    } catch (e: RelayException) {
+        if (e.code == ErrorCode.UNAUTHENTICATED) {
+            throw AccountUnauthorizedException("Account is not authorized or registered on this relay server.")
+        }
+        null
     } catch (t: Throwable) {
         null
     }
@@ -245,8 +265,26 @@ suspend fun Session.sendMessage(
 ) {
     val trimmed = text.trim()
     if (trimmed.isBlank()) return
-    var activeToken = ensureRelayToken(relayClient)
-        ?: throw IllegalStateException("Not signed in to relay. Relay server unreachable. Check connection.")
+
+    val now = clock.nowMillis()
+    val msgId = randomHexId()
+
+    // Optimistic local insertion: message appears immediately in UI as PENDING (Traveling)
+    store.database.messageQueries.insert(
+        id = msgId,
+        conversationId = conversationId,
+        body = trimmed,
+        outgoing = true,
+        sentAt = now,
+        receivedAt = now,
+        state = MessageState.PENDING,
+    )
+    notifyChanged()
+
+    withContext(NonCancellable) {
+        try {
+            var activeToken = ensureRelayToken(relayClient)
+                ?: throw IllegalStateException("Not signed in to relay. Relay server unreachable. Check connection.")
 
     val conv = store.database.conversationQueries.selectById(conversationId).executeAsOneOrNull()
         ?: throw IllegalStateException("Conversation not found")
@@ -315,7 +353,6 @@ suspend fun Session.sendMessage(
         }
     }
 
-    val msgId = randomHexId()
     val envelope = MessageEnvelope(
         recipient = AccountId(contact.accountId),
         recipientDeviceId = ProtocolAddress.LOCAL_DEVICE_ID,
@@ -337,17 +374,21 @@ suspend fun Session.sendMessage(
         }
     }
 
-    val now = clock.nowMillis()
-    store.database.messageQueries.insert(
-        id = msgId,
-        conversationId = conversationId,
-        body = trimmed,
-        outgoing = true,
-        sentAt = now,
-        receivedAt = now,
-        state = MessageState.SENT,
-    )
+    // Relay acknowledged delivery: update state to SENT (Single Tick ✓)
+    store.database.messageQueries.setState(MessageState.SENT, msgId)
     notifyChanged()
+    } catch (t: Throwable) {
+        if (t is RelayException && t.code == ErrorCode.NOT_FOUND) {
+            val conv = store.database.conversationQueries.selectById(conversationId).executeAsOneOrNull()
+            if (conv != null) {
+                store.database.contactQueries.markSevered(clock.nowMillis(), conv.contactId)
+            }
+        }
+        store.database.messageQueries.setState(MessageState.FAILED, msgId)
+        notifyChanged()
+        throw t
+    }
+    }
 }
 
 /**
@@ -437,13 +478,46 @@ suspend fun Session.renameContact(contactId: String, newDisplayName: String, rel
     notifyChanged()
 }
 
+suspend fun Session.sendSeverSignal(relayClient: RelayClient, targetAccountId: String) {
+    runCatching {
+        val ownId = store.database.accountQueries.select().executeAsOneOrNull()?.accountId ?: return@runCatching
+        val payloadBytes = encodePayload(ownId, "[SEVERED]")
+        val peerAddress = ProtocolAddress(targetAccountId, ProtocolAddress.LOCAL_DEVICE_ID)
+        val token = ensureRelayToken(relayClient) ?: return@runCatching
+        val bundle = runCatching { relayClient.fetchPreKeys(AccountId(targetAccountId)) }.getOrNull()
+        if (bundle != null && !engine.hasSession(peerAddress)) {
+            store.protocol.savePeerIdentity(peerAddress, bundle.identityKey)
+            engine.openSession(peerAddress, bundle)
+        }
+        if (engine.hasSession(peerAddress)) {
+            val cert = runCatching { relayClient.senderCertificate(token).senderCertificate }.getOrNull()
+            val cipherText = if (cert != null && cert.isNotEmpty()) {
+                engine.encryptSealed(peerAddress, cert, payloadBytes)
+            } else {
+                engine.encrypt(peerAddress, payloadBytes)
+            }
+            val env = MessageEnvelope(
+                recipient = AccountId(targetAccountId),
+                recipientDeviceId = ProtocolAddress.LOCAL_DEVICE_ID,
+                ciphertext = cipherText,
+                envelopeId = randomHexId(),
+            )
+            val sendToken = if (cert != null && cert.isNotEmpty()) null else token
+            relayClient.sendEnvelope(sendToken, env)
+        }
+    }
+}
+
 /**
  * Cryptographically severs a contact: deletes all Signal Protocol sessions, peer identity keys,
  * sender keys, message history, conversation, and contact record.
  */
 suspend fun Session.severContact(contactId: String, conversationId: String, relayClient: RelayClient? = null) {
+    val contact = store.database.contactQueries.selectById(contactId).executeAsOneOrNull()
+    if (contact != null && relayClient != null) {
+        sendSeverSignal(relayClient, contact.accountId)
+    }
     protocolMutex.withLock {
-        val contact = store.database.contactQueries.selectById(contactId).executeAsOneOrNull()
         if (contact != null) {
             store.protocol.sever(contact.accountId)
         }
@@ -695,6 +769,9 @@ private fun Session.saveIncomingMessage(
                 addedAt = now,
             )
         }
+        if (body == "[SEVERED]") {
+            store.database.contactQueries.markSevered(now, contactId)
+        }
         val existingConv = store.database.conversationQueries.selectByContact(contactId).executeAsOneOrNull()
         val convId = existingConv?.id ?: randomHexId()
         if (existingConv == null) {
@@ -705,15 +782,17 @@ private fun Session.saveIncomingMessage(
                 createdAt = now,
             )
         }
-        store.database.messageQueries.insert(
-            id = envelopeId,
-            conversationId = convId,
-            body = body,
-            outgoing = false,
-            sentAt = now,
-            receivedAt = now,
-            state = MessageState.DELIVERED,
-        )
+        if (body != "[SEVERED]") {
+            store.database.messageQueries.insert(
+                id = envelopeId,
+                conversationId = convId,
+                body = body,
+                outgoing = false,
+                sentAt = now,
+                receivedAt = now,
+                state = MessageState.RECEIVED,
+            )
+        }
         inserted = true
     }
     if (inserted) notifyChanged()

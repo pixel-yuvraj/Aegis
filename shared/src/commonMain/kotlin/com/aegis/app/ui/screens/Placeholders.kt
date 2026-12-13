@@ -2,6 +2,8 @@ package com.aegis.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -74,6 +78,9 @@ import com.aegis.app.storage.db.Contact
 import com.aegis.app.storage.db.Conversation
 import com.aegis.app.storage.db.Message
 import com.aegis.app.protocol.ProtocolAddress
+import com.aegis.app.net.RelayException
+import com.aegis.wire.AccountId
+import com.aegis.wire.ErrorCode
 import com.aegis.app.ui.components.AegisIcons
 import com.aegis.app.ui.components.AegisLogo
 import com.aegis.app.ui.navigation.Navigator
@@ -271,6 +278,7 @@ data class ConversationItem(
     val conversation: Conversation,
     val contact: Contact?,
     val lastMessage: Message?,
+    val unreadCount: Int = 0,
 )
 
 @Composable
@@ -294,13 +302,17 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
     val rotationAngle = remember { androidx.compose.animation.core.Animatable(0f) }
 
     fun loadData() {
-        val convs = session.store.database.conversationQueries.selectAll().executeAsList()
-        val items = convs.map { conv ->
-            val contact = session.store.database.contactQueries.selectById(conv.contactId).executeAsOneOrNull()
-            val msgs = session.store.database.messageQueries.selectByConversation(conv.id).executeAsList()
-            ConversationItem(conv, contact, msgs.lastOrNull())
+        val s = graph.session ?: return
+        runCatching {
+            val convs = s.store.database.conversationQueries.selectAll().executeAsList()
+            val items = convs.map { conv ->
+                val contact = s.store.database.contactQueries.selectById(conv.contactId).executeAsOneOrNull()
+                val msgs = s.store.database.messageQueries.selectByConversation(conv.id).executeAsList()
+                val unreadCount = msgs.count { !it.outgoing && it.state == com.aegis.app.storage.MessageState.RECEIVED }
+                ConversationItem(conv, contact, msgs.lastOrNull(), unreadCount)
+            }
+            conversationItems = items
         }
-        conversationItems = items
     }
 
     LaunchedEffect(syncVersion) {
@@ -313,7 +325,22 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                 val map = mutableMapOf<String, Boolean>()
                 for (item in conversationItems) {
                     val accId = item.contact?.accountId ?: continue
-                    map[accId] = true
+                    val isSeveredLocally = item.contact.severedAt != null
+                    map[accId] = !isSeveredLocally
+                    if (!isSeveredLocally) {
+                        try {
+                            graph?.relayClient?.fetchPreKeys(AccountId(accId))
+                        } catch (e: RelayException) {
+                            if (e.code == ErrorCode.NOT_FOUND) {
+                                session.store.database.contactQueries.markSevered(
+                                    com.aegis.app.core.systemClock().nowMillis(),
+                                    item.contact.id
+                                )
+                                map[accId] = false
+                                session.notifyChanged()
+                            }
+                        } catch (_: Throwable) {}
+                    }
                 }
                 withContext(Dispatchers.Main) {
                     contactActiveMap = map
@@ -327,7 +354,10 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
             val name = item.contact?.displayName ?: item.conversation.contactId
             val matchesQuery = searchQuery.isBlank() || name.contains(searchQuery, ignoreCase = true) || (item.lastMessage?.body?.contains(searchQuery, ignoreCase = true) == true)
             val peerAddr = item.contact?.accountId?.let { ProtocolAddress(it, ProtocolAddress.LOCAL_DEVICE_ID) }
-            val isVerified = peerAddr != null && session.store.protocol.peerIdentityVerifiedAt(peerAddr) != null
+            val isVerified = runCatching {
+                val s = graph.session
+                peerAddr != null && s != null && s.store.protocol.peerIdentityVerifiedAt(peerAddr) != null
+            }.getOrDefault(false)
             val matchesFilter = when (activeFilter) {
                 "unread" -> item.lastMessage != null && !item.lastMessage.outgoing
                 "verified" -> isVerified
@@ -473,11 +503,14 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                                 )
                             }
                             runCatching {
+                                val s = graph.session ?: return@runCatching
                                 withContext(Dispatchers.Default) {
-                                    session.syncMessages(graph.relayClient)
+                                    s.syncMessages(graph.relayClient)
                                 }
                             }
-                            loadData()
+                            if (graph.session != null) {
+                                loadData()
+                            }
                             syncStatus = null
                         }
                     },
@@ -607,7 +640,10 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                         val isContactActive = contactActiveMap[item.contact?.accountId] ?: true
                         val dotColor = if (isContactActive) androidx.compose.ui.graphics.Color(0xFF004A38) else MaterialTheme.colorScheme.error
                         val peerAddr = item.contact?.accountId?.let { ProtocolAddress(it, ProtocolAddress.LOCAL_DEVICE_ID) }
-                        val isVerified = peerAddr != null && session.store.protocol.peerIdentityVerifiedAt(peerAddr) != null
+                        val isVerified = runCatching {
+                            val s = graph.session
+                            peerAddr != null && s != null && s.store.protocol.peerIdentityVerifiedAt(peerAddr) != null
+                        }.getOrDefault(false)
 
                         Card(
                             modifier = Modifier
@@ -688,11 +724,31 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                                     )
                                 }
                                 Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = if (!isContactActive) "Deleted" else "Encrypted",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (!isContactActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                )
+                                if (!isContactActive) {
+                                    Text(
+                                        text = "Deleted",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                } else if (item.unreadCount > 0) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shape = CircleShape,
+                                    ) {
+                                        Text(
+                                            text = "${item.unreadCount} New",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Encrypted",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                             }
                         }
                     }
@@ -748,18 +804,58 @@ fun ChatScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val syncVersion by session.syncVersion.collectAsState()
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
     fun loadMessages() {
-        val conv = session.store.database.conversationQueries.selectById(screen.conversationId).executeAsOneOrNull()
-        contact = conv?.let { session.store.database.contactQueries.selectById(it.contactId).executeAsOneOrNull() }
-        messages = session.store.database.messageQueries.selectByConversation(screen.conversationId).executeAsList()
+        val s = graph?.session ?: return
+        runCatching {
+            val conv = s.store.database.conversationQueries.selectById(screen.conversationId).executeAsOneOrNull()
+            contact = conv?.let { s.store.database.contactQueries.selectById(it.contactId).executeAsOneOrNull() }
+            messages = s.store.database.messageQueries.selectByConversation(screen.conversationId).executeAsList()
+            val unreadReceived = messages.filter { !it.outgoing && it.state == com.aegis.app.storage.MessageState.RECEIVED }
+            if (unreadReceived.isNotEmpty()) {
+                unreadReceived.forEach { msg ->
+                    s.store.database.messageQueries.setState(com.aegis.app.storage.MessageState.DELIVERED, msg.id)
+                }
+            }
+        }
     }
 
     LaunchedEffect(screen.conversationId, syncVersion) {
         loadMessages()
     }
 
-    var isContactActive by remember(contact?.accountId) { mutableStateOf(true) }
+    val reversedMessages = remember(messages) { messages.reversed() }
+
+    LaunchedEffect(messages.size) {
+        if (reversedMessages.isNotEmpty()) {
+            listState.animateScrollToItem(0)
+        }
+    }
+
+    var isContactActive by remember(contact?.accountId, contact?.severedAt) {
+        mutableStateOf(contact?.severedAt == null)
+    }
+
+    LaunchedEffect(contact?.accountId, contact?.severedAt) {
+        val activeContact = contact ?: return@LaunchedEffect
+        if (activeContact.severedAt == null) {
+            withContext(Dispatchers.Default) {
+                try {
+                    graph?.relayClient?.fetchPreKeys(AccountId(activeContact.accountId))
+                } catch (e: RelayException) {
+                    if (e.code == ErrorCode.NOT_FOUND) {
+                        session.store.database.contactQueries.markSevered(
+                            com.aegis.app.core.systemClock().nowMillis(),
+                            activeContact.id
+                        )
+                        isContactActive = false
+                        session.notifyChanged()
+                    }
+                } catch (_: Throwable) {}
+            }
+        }
+    }
 
     var showSeverDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -771,7 +867,12 @@ fun ChatScreen(
     }
     
     var isVerified by remember(peerAddress, showSafetyNumberDialog) {
-        mutableStateOf(peerAddress != null && session.store.protocol.peerIdentityVerifiedAt(peerAddress) != null)
+        mutableStateOf(
+            runCatching {
+                val s = graph?.session
+                peerAddress != null && s != null && s.store.protocol.peerIdentityVerifiedAt(peerAddress) != null
+            }.getOrDefault(false)
+        )
     }
 
     if (showSafetyNumberDialog && contact != null) {
@@ -1177,8 +1278,8 @@ fun ChatScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = 32.dp, bottom = 8.dp)
+                .padding(horizontal = 12.dp)
+                .padding(top = 6.dp, bottom = 2.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -1252,7 +1353,10 @@ fun ChatScreen(
                     }
                 }
                 if (contact != null) {
-                    val isVerified = session.store.protocol.peerIdentityVerifiedAt(ProtocolAddress(contact!!.accountId, ProtocolAddress.LOCAL_DEVICE_ID)) != null
+                    val isVerified = runCatching {
+                        val s = graph?.session
+                        s != null && s.store.protocol.peerIdentityVerifiedAt(ProtocolAddress(contact!!.accountId, ProtocolAddress.LOCAL_DEVICE_ID)) != null
+                    }.getOrDefault(false)
                     
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         IconButton(
@@ -1292,12 +1396,32 @@ fun ChatScreen(
             }
         }
 
-        // Message Stream
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(messages) { msg ->
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            // Message Stream
+            LazyColumn(
+                state = listState,
+                reverseLayout = true,
+                modifier = Modifier.fillMaxSize().imePadding().padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 80.dp),
+            ) {
+            if (!isContactActive) {
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "This account has been deleted on the relay and is no longer accepting messages.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            } else if (error != null) {
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            items(reversedMessages, key = { "${it.id}_${it.state}" }) { msg ->
                 val isOutgoing = msg.outgoing
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1316,47 +1440,81 @@ fun ChatScreen(
                         shadowElevation = if (isOutgoing) 0.dp else 1.dp,
                         modifier = Modifier.widthIn(max = 280.dp),
                     ) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                             Text(msg.body, style = MaterialTheme.typography.bodyLarge)
+                            if (isOutgoing) {
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.End)
+                                        .padding(top = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    when (msg.state) {
+                                        com.aegis.app.storage.MessageState.PENDING -> {
+                                            Icon(
+                                                imageVector = AegisIcons.Refresh,
+                                                contentDescription = "Traveling",
+                                                tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                        com.aegis.app.storage.MessageState.SENT, com.aegis.app.storage.MessageState.DELIVERED -> {
+                                            Icon(
+                                                imageVector = AegisIcons.Check,
+                                                contentDescription = "Sent",
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                        com.aegis.app.storage.MessageState.FAILED -> {
+                                            Icon(
+                                                imageVector = AegisIcons.Warning,
+                                                contentDescription = "Failed",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                        else -> {}
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-            if (!isContactActive) {
-                item {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "This account has been deleted on the relay and is no longer accepting messages.",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            } else if (error != null) {
-                item {
-                    Spacer(Modifier.height(4.dp))
-                    Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-            }
         }
-
-        // Floating Composer Bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp, top = 8.dp)
-        ) {
-            Row(
+            
+            // Floating Composer Bar
+            Box(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .shadow(1.dp, RoundedCornerShape(100.dp))
-                    .background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(100.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(100.dp))
-                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    .background(
+                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                            colors = listOf(
+                                androidx.compose.ui.graphics.Color.Transparent,
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.2f),
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                MaterialTheme.colorScheme.surface
+                            )
+                        )
+                    )
+                    .padding(top = 32.dp)
+                    .imePadding()
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+                        )
+                        .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 androidx.compose.foundation.text.BasicTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
@@ -1386,39 +1544,38 @@ fun ChatScreen(
                     onClick = {
                         val text = inputText.trim()
                         if (text.isBlank() || contact == null) return@IconButton
-                        busy = true
+                        inputText = ""
+                        busy = false
                         error = null
                         scope.launch {
                             try {
                                 withContext(Dispatchers.Default) {
                                     session.sendMessage(graph.relayClient, screen.conversationId, text)
                                 }
-                                inputText = ""
                                 loadMessages()
                             } catch (t: Throwable) {
-                                error = "Send failed: ${t.message}"
-                            } finally {
-                                busy = false
+                                if (t is com.aegis.app.di.AccountUnauthorizedException) {
+                                    graph?.handleUnauthorizedAccount()
+                                } else {
+                                    error = "Send failed: ${t.message}"
+                                }
                             }
                         }
                     },
                     modifier = Modifier
                         .size(44.dp)
                         .background(MaterialTheme.colorScheme.primary, CircleShape),
-                    enabled = isContactActive && !busy && inputText.isNotBlank(),
+                    enabled = isContactActive && inputText.isNotBlank(),
                 ) {
-                    if (busy) {
-                        Text("...", color = MaterialTheme.colorScheme.onPrimary)
-                    } else {
-                        Icon(
-                            imageVector = AegisIcons.ArrowUpward,
-                            contentDescription = "Send",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = AegisIcons.ArrowUpward,
+                        contentDescription = "Send",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
+        }
         }
     }
 }

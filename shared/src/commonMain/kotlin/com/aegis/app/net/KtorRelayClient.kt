@@ -98,10 +98,16 @@ class KtorRelayClient(
     override suspend fun downloadContacts(token: String): ContactsSyncResponse =
         request("GET", "/contacts", token = token)
 
-    private fun checkTorRequirement() {
+    private suspend fun checkTorRequirement() {
         if (requireTor || torProvider != null) {
-            if (torProvider == null || !torProvider.isConnected()) {
+            if (torProvider == null) {
                 throw RelayException(ErrorCode.SERVER_ERROR, null)
+            }
+            if (!torProvider.isConnected()) {
+                val connected = torProvider.startTor()
+                if (!connected) {
+                    throw RelayException(ErrorCode.SERVER_ERROR, null)
+                }
             }
         }
     }

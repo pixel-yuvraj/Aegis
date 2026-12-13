@@ -8,8 +8,8 @@ COPY . .
 # Grant execute permission to Gradle wrapper
 RUN chmod +x gradlew
 
-# Build the server distribution
-RUN ./gradlew :server:installDist --no-daemon
+# Build the server distribution with low memory footprint for 1GB VPS
+RUN ./gradlew :server:installDist --no-daemon -Dorg.gradle.jvmargs="-Xmx512m -XX:MaxMetaspaceSize=256m"
 
 # Stage 2: Lightweight JRE runtime container
 FROM eclipse-temurin:21-jre-alpine
