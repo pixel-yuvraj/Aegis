@@ -1,5 +1,6 @@
 package com.aegis.app.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -52,11 +56,13 @@ import com.aegis.app.ui.components.AegisIcons
 import com.aegis.app.ui.navigation.Navigator
 import com.aegis.app.ui.navigation.Screen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * Registration and login — consumers of [AppGraph].
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier) {
     var username by remember { mutableStateOf("") }
@@ -71,6 +77,8 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val registerCardRequester = remember { BringIntoViewRequester() }
+    val scrollState = rememberScrollState()
 
     val performRegister: () -> Unit = {
         focusManager.clearFocus(force = true)
@@ -121,7 +129,7 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (nav.canGoBack) {
@@ -174,7 +182,8 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
                     shape = RoundedCornerShape(20.dp),
                     color = androidx.compose.ui.graphics.Color.White,
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                    shadowElevation = 1.dp
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.bringIntoViewRequester(registerCardRequester)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -204,7 +213,16 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
                                     unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                                     focusedBorderColor = MaterialTheme.colorScheme.primary,
                                 ),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { focusState ->
+                                        if (focusState.isFocused) {
+                                            scope.launch {
+                                                delay(200)
+                                                scrollState.animateScrollTo(scrollState.maxValue)
+                                            }
+                                        }
+                                    },
                             )
                         }
 
@@ -422,6 +440,7 @@ fun RegisterScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifi
 /**
  * Login: password unlocks the local vault (real or decoy).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier) {
     val rememberedUsername = remember(graph) { graph?.getLastUsername() ?: "" }
@@ -434,6 +453,10 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val signInCardRequester = remember { BringIntoViewRequester() }
+    val signInPasswordRequester = remember { BringIntoViewRequester() }
+    val quickUnlockRequester = remember { BringIntoViewRequester() }
+    val scrollState = rememberScrollState()
 
     val performUnlock: () -> Unit = {
         focusManager.clearFocus(force = true)
@@ -473,7 +496,7 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // Top Navigation & Title
@@ -639,7 +662,8 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
                             shape = RoundedCornerShape(20.dp),
                             color = androidx.compose.ui.graphics.Color.White,
                             border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                            shadowElevation = 1.dp
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.bringIntoViewRequester(quickUnlockRequester)
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -691,7 +715,16 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
                                             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                                             focusedBorderColor = MaterialTheme.colorScheme.primary,
                                         ),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onFocusChanged { focusState ->
+                                                if (focusState.isFocused) {
+                                                    scope.launch {
+                                                        delay(150)
+                                                        quickUnlockRequester.bringIntoView()
+                                                    }
+                                                }
+                                            },
                                     )
                                 }
                             }
@@ -708,7 +741,8 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
                             shape = RoundedCornerShape(20.dp),
                             color = androidx.compose.ui.graphics.Color.White,
                             border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                            shadowElevation = 1.dp
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.bringIntoViewRequester(signInCardRequester)
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -737,7 +771,16 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
                                             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                                             focusedBorderColor = MaterialTheme.colorScheme.primary,
                                         ),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onFocusChanged { focusState ->
+                                                if (focusState.isFocused) {
+                                                    scope.launch {
+                                                        delay(200)
+                                                        scrollState.animateScrollTo(scrollState.maxValue)
+                                                    }
+                                                }
+                                            },
                                     )
                                 }
 
@@ -787,7 +830,16 @@ fun LoginScreen(nav: Navigator, graph: AppGraph?, modifier: Modifier = Modifier)
                                             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                                             focusedBorderColor = MaterialTheme.colorScheme.primary,
                                         ),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onFocusChanged { focusState ->
+                                                if (focusState.isFocused) {
+                                                    scope.launch {
+                                                        delay(200)
+                                                        scrollState.animateScrollTo(scrollState.maxValue)
+                                                    }
+                                                }
+                                            },
                                     )
                                 }
                             }

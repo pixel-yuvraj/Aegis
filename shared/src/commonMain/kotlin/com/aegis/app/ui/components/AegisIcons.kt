@@ -9,6 +9,30 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 object AegisIcons {
+    val Translate: ImageVector = ImageVector.Builder(
+        name = "Translate",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(5f, 8f)
+        lineTo(11f, 8f)
+        moveTo(8f, 5f)
+        lineTo(8f, 11f)
+        moveTo(14f, 15f)
+        lineTo(17f, 12f)
+        lineTo(20f, 15f)
+        moveTo(17f, 12f)
+        lineTo(17f, 20f)
+    }.build()
+
     val Lock: ImageVector = ImageVector.Builder(
         name = "Lock",
         defaultWidth = 24.dp,

@@ -77,6 +77,7 @@ kotlin {
             // which ~443 MB was those files.
             implementation(libs.libsignal.android)
             implementation(libs.androidx.core.ktx)
+            implementation(libs.androidx.security.crypto)
             implementation(libs.androidx.activity.compose)
             implementation(libs.zxingCore)
             implementation(libs.androidxCameraCamera2)

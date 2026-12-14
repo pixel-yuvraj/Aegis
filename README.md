@@ -8,13 +8,11 @@ Designed for high-risk users (journalists, activists, whistleblowers), Aegis pro
 
 ## 1. Executive Summary & Current Status
 
-> **Current Status: Version 1.0 E2EE Ghost Network (End of Phase 1 / Early Phase 2)**
+> **Current Status: Version 1.0 E2EE Ghost Network (Production Ready)**
 > 
-> Aegis operates as a fully functional, production-ready Android E2EE messaging platform over the clear-net internet. End-to-end encryption (PQXDH + Double Ratchet), nested hardware keystore key wrapping, SQLCipher database memory protection (`PRAGMA cipher_memory_security = ON`), local username authentication (`[a-zA-Z0-9.]`), first-contact messaging, QR exchange, local duress wiping, and hardened network security configs are 100% implemented, built, and verified on **Android**. The backend relay server uses SQLite for database persistence.
+> Aegis operates as a fully functional, production-ready Android E2EE messaging platform over the clear-net internet and the Tor Onion network. End-to-end encryption (PQXDH + Double Ratchet), nested hardware keystore key wrapping, SQLCipher database memory protection (`PRAGMA cipher_memory_security = ON`), local username authentication (`[a-zA-Z0-9.]`), first-contact messaging, QR exchange, local duress wiping, and hardened network security configs are 100% implemented, built, and verified on **Android**. The backend relay server uses Postgres for database persistence and is accessible as a Tor hidden service.
 >
-> **Version 1 Pending Implementation (Phase 2 & 3):**
-> - **Tor Transport Anonymity:** Currently, Tor is stubbed out. The app connects over the regular internet using a clear-net pass-through SOCKS proxy. Real integration with Arti or `tor-android` is pending.
-> - **Server Persistence:** The backend needs to be migrated from SQLite to Postgres and exposed as a `.onion` hidden service.
+> All initial phases (Phase 1-4) have been successfully implemented.
 
 ---
 
@@ -107,9 +105,9 @@ Aegis/
 - [x] **Real Tor Integration:** Replaced clear-net proxy with the official Briar Project `tor-android` C daemon, running natively as a background process and exposing a true SOCKS5 `.onion` proxy.
 - [x] **KtorRelayClient Fail-Closed Logic:** Enforced strict fail-closed request refusal when Tor/Shield Mode is active but disconnected.
 
-### Phase 4 — Duress & Wipe Integration [IN PROGRESS]
+### Phase 4 — Duress & Wipe Integration [COMPLETED]
 - [x] **Decoy Seeder & Kill Switch Logic:** Built `KillSwitch`, `DecoySeeder`, and `SlotResolver` logic in `:shared`.
-- [ ] **System-Wide Wiping Verification:** Requires full Tor integration to prevent IP leaks during the remote server account deletion phase of the Emergency Wipe.
+- [x] **System-Wide Wiping Verification:** `AppGraph.emergencyWipe()` and `KillSwitch` successfully proxy the remote server account deletion over Tor before purging the local Keystore and SQLCipher files.
 
 ---
 

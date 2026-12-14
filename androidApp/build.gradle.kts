@@ -39,9 +39,10 @@ android {
         applicationId = "com.aegis.goodrootstudio"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 4
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.7.0"
     }
+    
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

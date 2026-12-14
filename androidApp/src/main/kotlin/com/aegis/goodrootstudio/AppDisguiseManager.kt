@@ -33,23 +33,13 @@ object AppDisguiseManager {
 
         val allComponents = listOf(
             "$packageName.MainActivity",
-            "$packageName.AliasBlinkit",
-            "$packageName.AliasYoutube",
-            "$packageName.AliasAmazon",
-            "$packageName.AliasMyntra",
-            "$packageName.AliasAjio",
-            "$packageName.AliasPhonepe",
-            "$packageName.AliasCanva",
-            "$packageName.AliasReddit",
-            "$packageName.AliasLinkedin",
-            "$packageName.AliasDigilocker",
-            "$packageName.AliasBrave",
-            "$packageName.AliasFlipkart",
-            "$packageName.AliasGoogleone",
-            "$packageName.AliasGoogletv",
-            "$packageName.AliasMeet",
-            "$packageName.AliasPinterest",
-            "$packageName.AliasBookmyshow"
+            "$packageName.AliasCalculator",
+            "$packageName.AliasNotes",
+            "$packageName.AliasWeather",
+            "$packageName.AliasClock",
+            "$packageName.AliasSettings",
+            "$packageName.AliasFiles",
+            "$packageName.AliasCalendar"
         )
 
         val targetComponent = when {

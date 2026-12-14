@@ -49,6 +49,8 @@ object DecoySeeder {
             sentAt = now - 5 * dayMillis,
             receivedAt = now - 5 * dayMillis,
             state = MessageState.DELIVERED,
+            translatedText = null,
+            isTranslated = false
         )
         store.database.messageQueries.insert(
             id = randomHex(16),
@@ -58,6 +60,8 @@ object DecoySeeder {
             sentAt = now - 4 * dayMillis,
             receivedAt = now - 4 * dayMillis,
             state = MessageState.SENT,
+            translatedText = null,
+            isTranslated = false
         )
 
         // Contact 2: Community Forum
@@ -88,6 +92,8 @@ object DecoySeeder {
             sentAt = now - 1 * dayMillis,
             receivedAt = now - 1 * dayMillis,
             state = MessageState.DELIVERED,
+            translatedText = null,
+            isTranslated = false
         )
     }
 

@@ -278,6 +278,8 @@ suspend fun Session.sendMessage(
         sentAt = now,
         receivedAt = now,
         state = MessageState.PENDING,
+        translatedText = null,
+        isTranslated = false
     )
     notifyChanged()
 
@@ -791,6 +793,8 @@ private fun Session.saveIncomingMessage(
                 sentAt = now,
                 receivedAt = now,
                 state = MessageState.RECEIVED,
+                translatedText = null,
+                isTranslated = false
             )
         }
         inserted = true

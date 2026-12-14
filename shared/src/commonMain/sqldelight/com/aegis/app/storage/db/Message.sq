@@ -26,7 +26,9 @@ CREATE TABLE message (
     outgoing       INTEGER AS Boolean NOT NULL,
     sentAt         INTEGER NOT NULL,
     receivedAt     INTEGER,
-    state          TEXT AS MessageState NOT NULL
+    state          TEXT AS MessageState NOT NULL,
+    translatedText TEXT,
+    isTranslated   INTEGER AS Boolean NOT NULL DEFAULT 0
 );
 
 CREATE INDEX message_conversation_sentAt ON message(conversationId, sentAt);
@@ -41,11 +43,14 @@ countByConversation:
 SELECT COUNT(*) FROM message WHERE conversationId = ?;
 
 insert:
-INSERT INTO message(id, conversationId, body, outgoing, sentAt, receivedAt, state)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO message(id, conversationId, body, outgoing, sentAt, receivedAt, state, translatedText, isTranslated)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 setState:
 UPDATE message SET state = ? WHERE id = ?;
+
+setTranslated:
+UPDATE message SET translatedText = ?, isTranslated = ? WHERE id = ?;
 
 delete:
 DELETE FROM message WHERE id = ?;

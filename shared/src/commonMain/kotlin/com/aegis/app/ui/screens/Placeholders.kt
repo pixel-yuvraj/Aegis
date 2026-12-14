@@ -1360,6 +1360,22 @@ fun ChatScreen(
                     
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         IconButton(
+                            onClick = { /* TODO: Show translation bottom sheet */ },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), CircleShape)
+                            )
+                            Icon(
+                                imageVector = AegisIcons.Translate,
+                                contentDescription = "Translate Messages",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        IconButton(
                             onClick = { showSafetyNumberDialog = true },
                             modifier = Modifier.size(32.dp),
                         ) {
@@ -2376,23 +2392,13 @@ fun SettingsScreen(nav: Navigator? = null, graph: AppGraph? = null, modifier: Mo
                 val disguisePresets = remember {
                     listOf(
                         Triple("Default Aegis", "🛡️ Aegis", "default"),
-                        Triple("Blinkit", "⚡ Blinkit", "AliasBlinkit"),
-                        Triple("YouTube", "▶️ YouTube", "AliasYoutube"),
-                        Triple("Amazon", "🛒 Amazon", "AliasAmazon"),
-                        Triple("Myntra", "🛍️ Myntra", "AliasMyntra"),
-                        Triple("AJIO", "👗 AJIO", "AliasAjio"),
-                        Triple("PhonePe", "💳 PhonePe", "AliasPhonepe"),
-                        Triple("Canva", "🎨 Canva", "AliasCanva"),
-                        Triple("Reddit", "🤖 Reddit", "AliasReddit"),
-                        Triple("LinkedIn", "💼 LinkedIn", "AliasLinkedin"),
-                        Triple("DigiLocker", "🗂️ DigiLocker", "AliasDigilocker"),
-                        Triple("Brave", "🦁 Brave", "AliasBrave"),
-                        Triple("Flipkart", "🛍️ Flipkart", "AliasFlipkart"),
-                        Triple("Google One", "☁️ Google One", "AliasGoogleone"),
-                        Triple("Google TV", "📺 Google TV", "AliasGoogletv"),
-                        Triple("Meet", "📹 Meet", "AliasMeet"),
-                        Triple("Pinterest", "📌 Pinterest", "AliasPinterest"),
-                        Triple("BookMyShow", "🎟️ BookMyShow", "AliasBookmyshow"),
+                        Triple("Calculator", "🧮 Calculator", "AliasCalculator"),
+                        Triple("Notes", "📝 Notes", "AliasNotes"),
+                        Triple("Weather", "☁️ Weather", "AliasWeather"),
+                        Triple("Clock", "🕒 Clock", "AliasClock"),
+                        Triple("Settings", "⚙️ Settings", "AliasSettings"),
+                        Triple("Files", "📁 Files", "AliasFiles"),
+                        Triple("Calendar", "📅 Calendar", "AliasCalendar"),
                     )
                 }
 
@@ -2425,6 +2431,13 @@ fun SettingsScreen(nav: Navigator? = null, graph: AppGraph? = null, modifier: Mo
                         )
                     }
                 }
+
+                Text(
+                    text = "Due to Google Play Store legal restrictions, only generic system icons are currently supported. A future update will allow you to pick custom icons from your gallery.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)
+                )
 
                 // Action Buttons
                 Row(

@@ -29,6 +29,7 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.request.header
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
@@ -81,6 +82,20 @@ fun Application.devRelay() {
 
         get("/terms") {
             call.respondText(TERMS_HTML, ContentType.Text.Html)
+        }
+
+        get("/models/{languageCode}.bin") {
+            val languageCode = call.parameters["languageCode"] ?: return@get call.respond(HttpStatusCode.BadRequest)
+            val file = listOf(
+                java.io.File("models/$languageCode.bin"),
+                java.io.File("server/models/$languageCode.bin")
+            ).firstOrNull { it.exists() }
+            
+            if (file != null) {
+                call.respondBytes(file.readBytes(), ContentType.Application.OctetStream)
+            } else {
+                call.respond(HttpStatusCode.NotFound)
+            }
         }
 
         post("/register") {

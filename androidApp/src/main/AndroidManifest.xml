@@ -35,11 +35,11 @@
         </activity>
 
         <activity-alias
-            android:name=".AliasBlinkit"
+            android:name=".AliasCalculator"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_disguise_blinkit"
-            android:label="Blinkit"
+            android:icon="@drawable/ic_disguise_calculator"
+            android:label="Calculator"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -48,11 +48,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".AliasYoutube"
+            android:name=".AliasNotes"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_disguise_youtube"
-            android:label="YouTube"
+            android:icon="@drawable/ic_disguise_notes"
+            android:label="Notes"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -61,11 +61,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".AliasAmazon"
+            android:name=".AliasWeather"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_disguise_amazon"
-            android:label="Amazon"
+            android:icon="@drawable/ic_disguise_weather"
+            android:label="Weather"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -74,11 +74,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".AliasMyntra"
+            android:name=".AliasClock"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_disguise_myntra"
-            android:label="Myntra"
+            android:icon="@drawable/ic_disguise_clock"
+            android:label="Clock"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -87,11 +87,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".AliasAjio"
+            android:name=".AliasSettings"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_disguise_ajio"
-            android:label="AJIO"
+            android:icon="@drawable/ic_disguise_settings"
+            android:label="Settings"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -100,11 +100,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".AliasPhonepe"
+            android:name=".AliasFiles"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_disguise_phonepe"
-            android:label="PhonePe"
+            android:icon="@drawable/ic_disguise_files"
+            android:label="Files"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -113,141 +113,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".AliasCanva"
+            android:name=".AliasCalendar"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_disguise_canva"
-            android:label="Canva"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".AliasReddit"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@drawable/ic_disguise_reddit"
-            android:label="Reddit"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".AliasLinkedin"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@drawable/ic_disguise_linkedin"
-            android:label="LinkedIn"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".AliasDigilocker"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@drawable/ic_disguise_digilocker"
-            android:label="DigiLocker"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".AliasBrave"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@drawable/ic_disguise_brave"
-            android:label="Brave"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".AliasFlipkart"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@drawable/ic_disguise_flipkart"
-            android:label="Flipkart"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".AliasGoogleone"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@drawable/ic_disguise_googleone"
-            android:label="Google One"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".AliasGoogletv"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@drawable/ic_disguise_googletv"
-            android:label="Google TV"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".AliasMeet"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@drawable/ic_disguise_meet"
-            android:label="Meet"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".AliasPinterest"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@drawable/ic_disguise_pinterest"
-            android:label="Pinterest"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".AliasBookmyshow"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@drawable/ic_disguise_bookmyshow"
-            android:label="BookMyShow"
+            android:icon="@drawable/ic_disguise_calendar"
+            android:label="Calendar"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

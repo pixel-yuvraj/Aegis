@@ -17,6 +17,7 @@ WORKDIR /app
 
 # Copy the built server distribution from stage 1
 COPY --from=build /app/server/build/install/server /app
+COPY --from=build /app/server/models /app/models
 
 # Default environment port
 ENV PORT=8080

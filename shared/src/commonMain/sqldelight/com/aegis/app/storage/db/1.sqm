@@ -1,0 +1,2 @@
+ALTER TABLE message ADD COLUMN translatedText TEXT;
+ALTER TABLE message ADD COLUMN isTranslated INTEGER NOT NULL DEFAULT 0;

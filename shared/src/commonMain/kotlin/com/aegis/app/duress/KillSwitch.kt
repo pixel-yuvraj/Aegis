@@ -3,6 +3,8 @@ package com.aegis.app.duress
 import com.aegis.app.crypto.KeyVault
 import com.aegis.app.net.RelayClient
 
+import com.aegis.app.translate.TranslationManager
+
 /**
  * Manages silent duress wipes and user-initiated emergency wipes.
  *
@@ -13,6 +15,7 @@ import com.aegis.app.net.RelayClient
 class KillSwitch(
     private val keyVault: KeyVault,
     private val relayClient: RelayClient? = null,
+    private val translationManager: TranslationManager? = null,
 ) {
 
     /**
@@ -24,6 +27,7 @@ class KillSwitch(
      */
     suspend fun executeSilentDuressWipe(realToken: String? = null) {
         keyVault.destroyKey(REAL_ALIAS)
+        translationManager?.wipeAllModels()
         if (realToken != null && relayClient != null) {
             try {
                 relayClient.deleteAccount(realToken)
@@ -39,6 +43,7 @@ class KillSwitch(
     suspend fun executeEmergencyWipe() {
         keyVault.destroyKey(REAL_ALIAS)
         keyVault.destroyKey(DECOY_ALIAS)
+        translationManager?.wipeAllModels()
     }
 
     companion object {
