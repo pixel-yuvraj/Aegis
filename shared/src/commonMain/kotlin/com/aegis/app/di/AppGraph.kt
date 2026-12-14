@@ -12,6 +12,7 @@ import com.aegis.app.duress.UnlockOutcome
 import com.aegis.app.net.PasswordAuthenticator
 import com.aegis.app.net.RelayClient
 import com.aegis.app.net.RelayException
+import com.aegis.app.translate.TranslationManager
 import com.aegis.app.protocol.SignalProtocolEngine
 import com.aegis.app.storage.AegisStore
 import com.aegis.wire.AccountId
@@ -77,6 +78,8 @@ class AppGraph(private val bindings: PlatformBindings) {
     val argon2id: Argon2id by lazy { bindings.argon2id() }
 
     val aead: Aead by lazy { bindings.aead() }
+
+    val translationManager: TranslationManager by lazy { bindings.translationManager() }
 
     val slotVault: SlotVault by lazy {
         SlotVault(

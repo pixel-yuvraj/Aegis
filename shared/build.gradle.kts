@@ -57,6 +57,9 @@ kotlin {
 
     sourceSets {
         androidMain.dependencies {
+            implementation("com.google.mlkit:language-id:17.0.6")
+            implementation("com.google.mlkit:translate:17.0.3")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
             implementation(libs.sqldelight.androidDriver)
@@ -78,6 +81,7 @@ kotlin {
             implementation(libs.libsignal.android)
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.security.crypto)
+            implementation(libs.onnxruntime.android)
             implementation(libs.androidx.activity.compose)
             implementation(libs.zxingCore)
             implementation(libs.androidxCameraCamera2)

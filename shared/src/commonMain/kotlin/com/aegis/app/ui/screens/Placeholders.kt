@@ -49,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -860,6 +861,7 @@ fun ChatScreen(
     var showSeverDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showSafetyNumberDialog by remember { mutableStateOf(false) }
+    var showTranslationSheet by remember { mutableStateOf(false) }
     var renameInput by remember { mutableStateOf("") }
 
     val peerAddress = remember(contact?.accountId) {
@@ -1273,6 +1275,116 @@ fun ChatScreen(
         }
     }
 
+    if (showTranslationSheet) {
+        val supportedLanguages = listOf(
+            "en" to "English",
+            "es" to "Spanish",
+            "hi" to "Hindi",
+            "fr" to "French",
+            "de" to "German",
+            "ja" to "Japanese",
+            "ar" to "Arabic"
+        )
+        val downloadedModels by graph.translationManager.downloadedModels.collectAsState()
+        val downloadingModels by graph.translationManager.downloadingModels.collectAsState()
+        
+        var selectedTarget by remember { mutableStateOf(graph.translationManager.targetLanguage) }
+
+        androidx.compose.material3.BasicAlertDialog(
+            onDismissRequest = { 
+                graph.translationManager.targetLanguage = selectedTarget
+                showTranslationSheet = false 
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(
+                        text = "On-Device Translation",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Source language is auto-detected. Translation occurs strictly offline on your device to protect your privacy.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    Text("Manage Models", style = MaterialTheme.typography.labelMedium)
+                    
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 250.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(supportedLanguages, key = { it.first }) { (code, name) ->
+                            val isDownloaded = downloadedModels.contains(code)
+                            val isDownloading = downloadingModels.contains(code)
+                            val isSelected = (selectedTarget == code)
+                            
+                            Row(
+                                modifier = Modifier.fillMaxWidth().background(if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(8.dp)).clickable {
+                                    if (isDownloaded) selectedTarget = code
+                                }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(name, style = MaterialTheme.typography.bodyMedium)
+                                    if (isDownloading) {
+                                        Text("Downloading...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    } else if (isDownloaded) {
+                                        Text("Downloaded", style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color(0xFF4CAF50))
+                                    } else {
+                                        Text("Not Downloaded", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                                
+                                if (!isDownloaded && !isDownloading) {
+                                    androidx.compose.material3.TextButton(onClick = { scope.launch { graph.translationManager.downloadModel(code) } }) {
+                                        Text("Download")
+                                    }
+                                } else if (isDownloaded) {
+                                    if (isSelected) {
+                                        Icon(AegisIcons.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 12.dp))
+                                    }
+                                    androidx.compose.material3.TextButton(onClick = { graph.translationManager.deleteModel(code) }) {
+                                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = { 
+                                graph.translationManager.targetLanguage = selectedTarget
+                                showTranslationSheet = false 
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                            Text("Done", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         // Floating Contextual Thread Header
         Box(
@@ -1359,20 +1471,19 @@ fun ChatScreen(
                     }.getOrDefault(false)
                     
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        IconButton(
-                            onClick = { /* TODO: Show translation bottom sheet */ },
-                            modifier = Modifier.size(32.dp),
+                        androidx.compose.material3.TextButton(
+                            onClick = { showTranslationSheet = true },
+                            modifier = Modifier.height(32.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.textButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                contentColor = MaterialTheme.colorScheme.primary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                         ) {
-                            androidx.compose.foundation.layout.Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), CircleShape)
-                            )
-                            Icon(
-                                imageVector = AegisIcons.Translate,
-                                contentDescription = "Translate Messages",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp),
+                            Text(
+                                text = "A → ${graph.translationManager.targetLanguage.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall
                             )
                         }
                         IconButton(
@@ -1412,6 +1523,8 @@ fun ChatScreen(
             }
         }
 
+        var translatingIds by remember { mutableStateOf(setOf<String>()) }
+
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             // Message Stream
             LazyColumn(
@@ -1437,8 +1550,24 @@ fun ChatScreen(
                 }
             }
 
-            items(reversedMessages, key = { "${it.id}_${it.state}" }) { msg ->
+            items(reversedMessages, key = { "${it.id}_${it.state}_${it.isTranslated}" }) { msg ->
                 val isOutgoing = msg.outgoing
+                
+                var parsedLang: String? = null
+                var parsedText: String? = null
+                if (msg.translatedText != null) {
+                    if (msg.translatedText!!.contains('|')) {
+                        parsedLang = msg.translatedText!!.substringBefore('|')
+                        parsedText = msg.translatedText!!.substringAfter('|')
+                    } else {
+                        parsedText = msg.translatedText
+                    }
+                }
+                
+                val isTranslated = msg.isTranslated && parsedText != null
+                val displayBody = if (isTranslated) parsedText!! else msg.body
+                val isTranslating = translatingIds.contains(msg.id)
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = if (isOutgoing) Arrangement.End else Arrangement.Start,
@@ -1454,10 +1583,71 @@ fun ChatScreen(
                             bottomEnd = if (isOutgoing) 6.dp else 20.dp
                         ),
                         shadowElevation = if (isOutgoing) 0.dp else 1.dp,
-                        modifier = Modifier.widthIn(max = 280.dp),
+                        modifier = Modifier
+                            .widthIn(max = 280.dp)
+                            .clickable(enabled = !isTranslating) {
+                                scope.launch {
+                                    val stringId = msg.id
+                                    val nextState = !msg.isTranslated
+                                    val targetLang = graph.translationManager.targetLanguage
+                                    
+                                    val isCached = parsedLang == targetLang && parsedText != null
+                                    
+                                    if (nextState && !isCached) {
+                                        translatingIds = translatingIds + stringId
+                                    }
+                                    
+                                    val translated = if (nextState) {
+                                        if (isCached) {
+                                            msg.translatedText
+                                        } else {
+                                            val freshTranslation = graph.translationManager.translate(
+                                                text = msg.body, 
+                                                targetLanguage = targetLang
+                                            )
+                                            if (freshTranslation != null) "$targetLang|$freshTranslation" else null
+                                        }
+                                    } else {
+                                        msg.translatedText
+                                    }
+                                    
+                                    session.store.database.messageQueries.setTranslated(translated, nextState, msg.id)
+                                    loadMessages()
+                                    if (nextState && !isCached) {
+                                        translatingIds = translatingIds - stringId
+                                    }
+                                }
+                            },
                     ) {
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                            Text(msg.body, style = MaterialTheme.typography.bodyLarge)
+                            Text(displayBody, style = MaterialTheme.typography.bodyLarge)
+                            
+                            if (isTranslating) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    androidx.compose.material3.CircularProgressIndicator(
+                                        modifier = Modifier.size(12.dp),
+                                        strokeWidth = 2.dp,
+                                        color = if (isOutgoing) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f) else MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "Translating...",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isOutgoing) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f) else MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            } else if (isTranslated) {
+                                Text(
+                                    text = "🌐 Translated • tap to revert",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isOutgoing) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f) else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            
                             if (isOutgoing) {
                                 Row(
                                     modifier = Modifier
@@ -1510,22 +1700,20 @@ fun ChatScreen(
                         brush = androidx.compose.ui.graphics.Brush.verticalGradient(
                             colors = listOf(
                                 androidx.compose.ui.graphics.Color.Transparent,
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.2f),
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
                                 MaterialTheme.colorScheme.surface
                             )
                         )
                     )
-                    .padding(top = 32.dp)
+                    .padding(top = 24.dp, bottom = 8.dp, start = 8.dp, end = 8.dp)
                     .imePadding()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp)
                         .background(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(28.dp)
                         )
                         .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,

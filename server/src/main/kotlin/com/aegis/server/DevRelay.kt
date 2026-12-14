@@ -84,20 +84,6 @@ fun Application.devRelay() {
             call.respondText(TERMS_HTML, ContentType.Text.Html)
         }
 
-        get("/models/{languageCode}.bin") {
-            val languageCode = call.parameters["languageCode"] ?: return@get call.respond(HttpStatusCode.BadRequest)
-            val file = listOf(
-                java.io.File("models/$languageCode.bin"),
-                java.io.File("server/models/$languageCode.bin")
-            ).firstOrNull { it.exists() }
-            
-            if (file != null) {
-                call.respondBytes(file.readBytes(), ContentType.Application.OctetStream)
-            } else {
-                call.respond(HttpStatusCode.NotFound)
-            }
-        }
-
         post("/register") {
             val request = call.receive<RegistrationRequest>()
             val usernameHash = request.usernameHash

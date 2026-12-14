@@ -6,6 +6,7 @@ import com.aegis.app.crypto.KeyVault
 import com.aegis.app.crypto.SlotVaultStorage
 import com.aegis.app.net.RelayClient
 import com.aegis.app.net.TorProvider
+import com.aegis.app.translate.TranslationManager
 import com.aegis.app.protocol.ProtocolStore
 import com.aegis.app.protocol.SignalProtocolEngine
 import com.aegis.app.storage.DriverFactory
@@ -85,4 +86,9 @@ interface PlatformBindings {
      * The Tor Provider for onion service transport (Phase 3).
      */
     fun torProvider(): TorProvider
+
+    /**
+     * On-device neural translation manager.
+     */
+    fun translationManager(): TranslationManager
 }

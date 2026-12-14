@@ -12,6 +12,8 @@ import com.aegis.app.crypto.platformKeyVault
 import com.aegis.app.net.AndroidTorProvider
 import com.aegis.app.net.KtorRelayClient
 import com.aegis.app.net.RelayClient
+import com.aegis.app.translate.AndroidTranslationManager
+import com.aegis.app.translate.TranslationManager
 import com.aegis.app.net.TorProvider
 import com.aegis.app.protocol.AndroidSignalProtocolEngine
 import com.aegis.app.protocol.ProtocolStore
@@ -111,7 +113,13 @@ class AndroidPlatformBindings(context: Context) : PlatformBindings {
         )
     }
 
+    private val _translationManager by lazy {
+        AndroidTranslationManager()
+    }
+
     override fun torProvider(): TorProvider = _torProvider
+
+    override fun translationManager(): TranslationManager = _translationManager
 
     companion object {
         const val DEFAULT_RELAY_URL = "http://lrqf2tgw5rvb5dc2qyheb5ba6wknfozokhy2eoyx6dy5twnuihl4vtad.onion"
