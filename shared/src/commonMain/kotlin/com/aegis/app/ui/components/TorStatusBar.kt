@@ -2,6 +2,7 @@ package com.aegis.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import com.aegis.app.net.TorStatus
 @Composable
 fun TorStatusBar(
     torProvider: TorProvider?,
+    isSessionActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (torProvider == null) return
@@ -89,12 +91,57 @@ fun TorStatusBar(
                     )
                 }
 
-                Text(
-                    text = if (isConnected) "100%" else "$progress%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = contentColor,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (isConnected) "100%" else "$progress%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (isSessionActive) {
+                        val isBrowserOpen = TorBrowserState.isOpen
+                        val isBrowserMinimized = TorBrowserState.isMinimized
+
+                        val labelText = when {
+                            isBrowserOpen && isBrowserMinimized -> "🌐 Tor Browser ▲ (Minimized)"
+                            isBrowserOpen -> "🌐 Tor Browser ▼"
+                            else -> "🌐 Tor Browser"
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .background(
+                                    color = if (isBrowserMinimized) Color(0xFFFFD600).copy(alpha = 0.35f) else Color.White.copy(alpha = 0.2f),
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    if (isBrowserOpen) {
+                                        if (isBrowserMinimized) {
+                                            TorBrowserState.expand()
+                                        } else {
+                                            TorBrowserState.minimize()
+                                        }
+                                    } else {
+                                        TorBrowserState.open("https://check.torproject.org")
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = labelText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = contentColor,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
 
             if (isBootstrapping) {

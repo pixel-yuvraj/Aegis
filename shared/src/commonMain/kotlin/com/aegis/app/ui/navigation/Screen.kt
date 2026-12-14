@@ -44,4 +44,8 @@ sealed interface Screen {
     data object Settings : Screen {
         override val title = "Settings"
     }
+
+    data class InAppBrowser(val initialUrl: String = "https://duckduckgo.com") : Screen {
+        override val title = "Tor Browser"
+    }
 }

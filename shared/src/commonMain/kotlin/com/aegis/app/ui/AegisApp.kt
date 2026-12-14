@@ -42,6 +42,8 @@ import com.aegis.app.ui.screens.LoginScreen
 import com.aegis.app.ui.screens.OnboardingScreen
 import com.aegis.app.ui.screens.RegisterScreen
 import com.aegis.app.ui.screens.SettingsScreen
+import com.aegis.app.ui.screens.TorBrowserScreen
+import com.aegis.app.ui.components.TorBrowserState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -92,6 +94,9 @@ fun AegisApp(
 
     val activeSession = graph?.session
     LaunchedEffect(activeSession) {
+        if (activeSession == null) {
+            TorBrowserState.minimize()
+        }
         if (graph != null && activeSession != null) {
             while (isActive) {
                 runCatching {
@@ -104,6 +109,15 @@ fun AegisApp(
                     }
                 }
                 delay(2500L)
+            }
+        } else if (graph != null) {
+            val current = nav.current
+            if (current !is Screen.Onboarding && current !is Screen.Register && current !is Screen.Login) {
+                if (graph.isProvisioned()) {
+                    nav.resetTo(Screen.Login)
+                } else {
+                    nav.resetTo(Screen.Onboarding)
+                }
             }
         }
     }
@@ -184,7 +198,10 @@ fun AegisApp(
                         .padding(insets)
                         .consumeWindowInsets(insets)
                 ) {
-                    TorStatusBar(torProvider = graph?.torProvider)
+                    TorStatusBar(
+                        torProvider = graph?.torProvider,
+                        isSessionActive = activeSession != null
+                    )
 
                     Box(
                         modifier = Modifier
@@ -193,15 +210,27 @@ fun AegisApp(
                         contentAlignment = Alignment.TopCenter
                     ) {
                         val content = Modifier.widthIn(max = 600.dp)
-                        when (screen) {
-                            Screen.Onboarding -> OnboardingScreen(nav, content)
-                            Screen.Register -> RegisterScreen(nav, graph, content)
-                            Screen.Login -> LoginScreen(nav, graph, content)
-                            Screen.Conversations -> ConversationsScreen(nav, graph, content)
-                            is Screen.Chat -> ChatScreen(nav, graph, screen, content)
-                            Screen.AddContact -> AddContactScreen(nav, graph, content)
-                            Screen.Groups -> GroupsScreen(nav, content)
-                            Screen.Settings -> SettingsScreen(nav, graph, content)
+                        when {
+                            screen is Screen.InAppBrowser || (TorBrowserState.isOpen && !TorBrowserState.isMinimized) -> {
+                                TorBrowserScreen(
+                                    nav = nav,
+                                    graph = graph,
+                                    initialUrl = (screen as? Screen.InAppBrowser)?.initialUrl ?: TorBrowserState.currentUrl,
+                                    modifier = content
+                                )
+                            }
+                            else -> {
+                                when (screen) {
+                                    Screen.Onboarding -> OnboardingScreen(nav, content)
+                                    Screen.Register -> RegisterScreen(nav, graph, content)
+                                    Screen.Login -> LoginScreen(nav, graph, content)
+                                    Screen.Conversations -> ConversationsScreen(nav, graph, content)
+                                    is Screen.Chat -> ChatScreen(nav, graph, screen, content)
+                                    Screen.AddContact -> AddContactScreen(nav, graph, content)
+                                    Screen.Groups -> GroupsScreen(nav, content)
+                                    Screen.Settings -> SettingsScreen(nav, graph, content)
+                                }
+                            }
                         }
                     }
                 }

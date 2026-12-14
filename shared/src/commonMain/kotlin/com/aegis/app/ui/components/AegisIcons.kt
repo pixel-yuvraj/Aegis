@@ -713,4 +713,71 @@ object AegisIcons {
         moveTo(17f, 11f)
         horizontalLineTo(23f)
     }.build()
+
+    val Minimize: ImageVector = ImageVector.Builder(
+        name = "Minimize",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(4f, 14f)
+        horizontalLineTo(10f)
+        verticalLineTo(20f)
+        moveTo(20f, 10f)
+        horizontalLineTo(14f)
+        verticalLineTo(4f)
+    }.build()
+
+    val Globe: ImageVector = ImageVector.Builder(
+        name = "Globe",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(12f, 22f)
+        arcTo(10f, 10f, 0f, true, false, 12f, 2f)
+        arcTo(10f, 10f, 0f, true, false, 12f, 22f)
+        close()
+        moveTo(2f, 12f)
+        horizontalLineTo(22f)
+        moveTo(12f, 2f)
+        arcTo(15.3f, 15.3f, 0f, false, true, 16.5f, 12f)
+        arcTo(15.3f, 15.3f, 0f, false, true, 12f, 22f)
+        arcTo(15.3f, 15.3f, 0f, false, true, 7.5f, 12f)
+        arcTo(15.3f, 15.3f, 0f, false, true, 12f, 2f)
+        close()
+    }.build()
+
+    val Close: ImageVector = ImageVector.Builder(
+        name = "Close",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(18f, 6f)
+        lineTo(6f, 18f)
+        moveTo(6f, 6f)
+        lineTo(18f, 18f)
+    }.build()
 }

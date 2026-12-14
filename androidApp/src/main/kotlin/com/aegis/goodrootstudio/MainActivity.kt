@@ -1,6 +1,9 @@
 package com.aegis.goodrootstudio
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -30,6 +33,16 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var lastShakeTime: Long = 0L
     private val isPausedState = mutableStateOf(false)
 
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                runCatching {
+                    (application as AegisApplication).graph.signOut()
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Enforce FLAG_SECURE: blocks screenshots, screen recording, and Recents task previews
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -48,6 +61,13 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
         accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+
+        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenOffReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(screenOffReceiver, filter)
+        }
 
         setContent {
             App(
@@ -75,6 +95,22 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         super.onPause()
         isPausedState.value = true
         sensorManager?.unregisterListener(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            runCatching {
+                (application as AegisApplication).graph.signOut()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        runCatching {
+            unregisterReceiver(screenOffReceiver)
+        }
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
