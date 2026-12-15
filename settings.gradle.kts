@@ -25,6 +25,7 @@ dependencyResolutionManagement {
         }
         mavenCentral()
         maven { url = uri("https://repository.briarproject.org/maven") }
+        maven { url = uri("https://maven.mozilla.org/maven2/") }
     }
 }
 

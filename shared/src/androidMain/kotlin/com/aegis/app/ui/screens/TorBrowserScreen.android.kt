@@ -1,111 +1,144 @@
 package com.aegis.app.ui.screens
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
 import android.util.Log
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.aegis.app.ui.components.TorBrowserState
+import kotlinx.coroutines.yield
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoRuntimeSettings
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.GeckoView
+import java.io.File
 
 /**
- * Singleton holder for the active [WebView] instance.
+ * Singleton holder for the active [GeckoSession] instance.
  *
- * Ensures that minimizing and expanding the browser preserves the exact page scroll,
- * active DOM state, and prevents blank screen glitches on re-expand.
+ * Uses Mozilla GeckoView engine for true browser security, completely isolated from
+ * the system WebView. This avoids WebRTC leaks, DNS leaks, and correctly proxies
+ * all traffic through the Tor SOCKS5 proxy via Gecko's low-level network preferences.
+ * 
+ * We only cache the Session (the engine state), NOT the GeckoView (the UI component).
+ * This completely prevents IllegalStateExceptions when expanding/minimizing the browser in Compose.
  */
-object TorWebViewHolder {
-    private var activeWebView: WebView? = null
+object TorGeckoViewHolder {
+    var activeSession: GeckoSession? = null
+        private set
+    private var activeRuntime: GeckoRuntime? = null
+    
+    // Track if a page was ever loaded to avoid duplicate initial loads
+    private var hasLoadedInitial = false
 
-    @SuppressLint("SetJavaScriptEnabled")
-    fun getOrCreate(context: Context, socksPort: Int): WebView {
-        if (activeWebView == null) {
-            activeWebView = WebView(context.applicationContext).apply {
-                configureTorProxy(this, socksPort)
-                applyPrivacySettings(settings)
+    fun getOrCreateSession(context: Context, socksPort: Int): GeckoSession {
+        if (activeRuntime == null) {
+            val appCtx = context.applicationContext
+            
+            // Create config file for GeckoView to enforce proxy and privacy
+            val configFile = File(appCtx.cacheDir, "geckoview-config.yaml")
+            configFile.writeText("""
+                prefs:
+                  network.proxy.type: 1
+                  network.proxy.socks: "127.0.0.1"
+                  network.proxy.socks_port: $socksPort
+                  network.proxy.socks_remote_dns: true
+                  media.peerconnection.enabled: false
+                  dom.webaudio.enabled: false
+                  network.dns.disablePrefetch: true
+                  network.http.speculative-parallel-limit: 0
+                  browser.cache.disk.enable: false
+                  browser.cache.memory.enable: false
+                  network.cookie.cookieBehavior: 2
+            """.trimIndent())
+            
+            val runtimeSettings = GeckoRuntimeSettings.Builder()
+                .configFilePath(configFile.absolutePath)
+                .consoleOutput(false)
+                .javaScriptEnabled(TorBrowserState.isJsEnabled)
+                .build()
 
-                webViewClient = object : WebViewClient() {
-                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                        super.onPageStarted(view, url, favicon)
+            activeRuntime = GeckoRuntime.create(appCtx, runtimeSettings)
+        }
+
+        if (activeSession == null) {
+            val sessionSettings = GeckoSessionSettings.Builder()
+                .usePrivateMode(true)
+                .suspendMediaWhenInactive(true)
+                .build()
+                
+            activeSession = GeckoSession(sessionSettings).apply {
+                progressDelegate = object : GeckoSession.ProgressDelegate {
+                    override fun onPageStart(session: GeckoSession, url: String) {
                         TorBrowserState.isLoading = true
-                        if (url != null) {
-                            TorBrowserState.updateUrl(url)
-                        }
-                        injectWebRtcBlocker(view)
+                        TorBrowserState.updateUrl(url)
                     }
-
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        super.onPageFinished(view, url)
+                    override fun onPageStop(session: GeckoSession, success: Boolean) {
                         TorBrowserState.isLoading = false
-                        if (url != null) {
-                            TorBrowserState.updateUrl(url)
-                        }
-                        TorBrowserState.canGoBack = view?.canGoBack() ?: false
-                        TorBrowserState.canGoForward = view?.canGoForward() ?: false
-                        injectWebRtcBlocker(view)
-                    }
-
-                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                        return false
                     }
                 }
-
-                webChromeClient = object : WebChromeClient() {
-                    override fun onReceivedTitle(view: WebView?, title: String?) {
-                        super.onReceivedTitle(view, title)
+                
+                navigationDelegate = object : GeckoSession.NavigationDelegate {
+                    override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>) {
+                        url?.let { TorBrowserState.updateUrl(it) }
+                    }
+                    override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+                        TorBrowserState.canGoBack = canGoBack
+                    }
+                    override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
+                        TorBrowserState.canGoForward = canGoForward
                     }
                 }
+                open(activeRuntime!!)
             }
-        } else {
-            configureTorProxy(activeWebView!!, socksPort)
+            hasLoadedInitial = false
         }
-        return activeWebView!!
+        return activeSession!!
     }
-
-    fun destroy() {
-        activeWebView?.let { webView ->
-            try {
-                webView.stopLoading()
-                webView.clearCache(true)
-                webView.clearHistory()
-                CookieManager.getInstance().removeAllCookies(null)
-                webView.destroy()
-            } catch (e: Exception) {
-                Log.e("TorBrowser", "Error destroying WebView", e)
-            }
-        }
-        activeWebView = null
+    
+    fun loadUrl(url: String) {
+        activeSession?.loadUri(url)
+        hasLoadedInitial = true
     }
 
     fun goBack(): Boolean {
-        return if (activeWebView?.canGoBack() == true) {
-            activeWebView?.goBack()
+        return if (TorBrowserState.canGoBack) {
+            activeSession?.goBack()
             true
-        } else {
-            false
-        }
+        } else false
     }
 
     fun goForward() {
-        if (activeWebView?.canGoForward() == true) {
-            activeWebView?.goForward()
+        if (TorBrowserState.canGoForward) {
+            activeSession?.goForward()
         }
     }
+
+    fun setJsEnabled(enabled: Boolean) {
+        activeRuntime?.settings?.javaScriptEnabled = enabled
+    }
+
+    fun destroy() {
+        activeSession?.close()
+        activeSession = null
+        hasLoadedInitial = false
+        // The runtime stays resident in the process, which is fine for GeckoView.
+    }
+    
+    fun hasLoadedInitialUrl() = hasLoadedInitial
 }
 
 /**
- * Android platform implementation of [TorBrowserPlatformView].
+ * Android platform implementation of [TorBrowserPlatformView] using Mozilla GeckoView.
  */
 @Composable
 actual fun TorBrowserPlatformView(
@@ -114,111 +147,70 @@ actual fun TorBrowserPlatformView(
     modifier: Modifier,
 ) {
     val context = LocalContext.current
+    var isMounted by remember { mutableStateOf(false) }
 
-    val webView = remember(context, torSocksPort) {
-        TorWebViewHolder.getOrCreate(context, torSocksPort)
-    }
-
-    // Attach back navigation action
     LaunchedEffect(Unit) {
-        TorBrowserState.goBackAction = { TorWebViewHolder.goBack() }
+        // Yield execution so the Top Header renders and paints instantly on frame 0
+        yield()
+        isMounted = true
     }
 
-    // Handle incoming loadUrl requests from TorBrowserState
-    val requestedUrl = TorBrowserState.requestedUrl
-    LaunchedEffect(requestedUrl) {
-        if (!requestedUrl.isNullOrBlank()) {
-            webView.loadUrl(requestedUrl)
-            TorBrowserState.requestedUrl = null
-        } else if (webView.url.isNullOrBlank()) {
-            webView.loadUrl(TorBrowserState.currentUrl)
+    androidx.compose.foundation.layout.Box(modifier = modifier) {
+        if (isMounted) {
+            val session = remember(context, torSocksPort) {
+                TorGeckoViewHolder.getOrCreateSession(context, torSocksPort)
+            }
+
+            // Attach back navigation action
+            LaunchedEffect(Unit) {
+                TorBrowserState.goBackAction = { TorGeckoViewHolder.goBack() }
+            }
+
+            // Handle incoming loadUrl requests from TorBrowserState
+            val requestedUrl = TorBrowserState.requestedUrl
+            LaunchedEffect(requestedUrl) {
+                if (!requestedUrl.isNullOrBlank()) {
+                    TorGeckoViewHolder.loadUrl(requestedUrl)
+                    TorBrowserState.requestedUrl = null
+                }
+            }
+            
+            // First time load if no page was requested yet
+            LaunchedEffect(session) {
+                if (TorBrowserState.currentUrl.isNotBlank() && !TorGeckoViewHolder.hasLoadedInitialUrl()) {
+                    TorGeckoViewHolder.loadUrl(TorBrowserState.currentUrl)
+                }
+            }
+
+            // Dynamic JS Toggle Effect
+            val isJsEnabled = TorBrowserState.isJsEnabled
+            LaunchedEffect(isJsEnabled) {
+                TorGeckoViewHolder.setJsEnabled(isJsEnabled)
+            }
+
+            // Teardown cleanup only when closed completely
+            DisposableEffect(Unit) {
+                onDispose {
+                    if (!TorBrowserState.isOpen) {
+                        TorGeckoViewHolder.destroy()
+                    }
+                }
+            }
+
+            AndroidView(
+                factory = { ctx ->
+                    GeckoView(ctx).apply {
+                        setSession(session)
+                    }
+                },
+                onRelease = { view ->
+                    view.releaseSession()
+                },
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
-
-    // Teardown cleanup only when closed completely
-    DisposableEffect(Unit) {
-        onDispose {
-            if (!TorBrowserState.isOpen) {
-                TorWebViewHolder.destroy()
-            }
-        }
-    }
-
-    AndroidView(
-        factory = { webView },
-        modifier = modifier
-    )
 }
 
-@SuppressLint("SetJavaScriptEnabled")
-private fun applyPrivacySettings(settings: WebSettings) {
-    settings.javaScriptEnabled = true
-    settings.domStorageEnabled = false
-    @Suppress("DEPRECATION")
-    settings.databaseEnabled = false
-    settings.setGeolocationEnabled(false)
-    settings.allowFileAccess = false
-    settings.allowContentAccess = false
-    settings.mediaPlaybackRequiresUserGesture = true
-    settings.useWideViewPort = true
-    settings.loadWithOverviewMode = true
 
-    // Tor Browser Spoofed User-Agent
-    settings.userAgentString = "Mozilla/5.0 (Android 13; Mobile; rv:109.0) Gecko/114.0 Firefox/114.0"
-}
 
-private fun configureTorProxy(webView: WebView, socksPort: Int) {
-    val host = "127.0.0.1"
-    try {
-        System.setProperty("socksProxyHost", host)
-        System.setProperty("socksProxyPort", socksPort.toString())
-        System.setProperty("http.proxyHost", host)
-        System.setProperty("http.proxyPort", socksPort.toString())
-        System.setProperty("https.proxyHost", host)
-        System.setProperty("https.proxyPort", socksPort.toString())
-
-        val proxyControllerClass = Class.forName("androidx.webkit.ProxyController")
-        val getInstanceMethod = proxyControllerClass.getMethod("getInstance")
-        val instance = getInstanceMethod.invoke(null)
-
-        val builderClass = Class.forName("androidx.webkit.ProxyConfig${'$'}Builder")
-        val builder = builderClass.newInstance()
-        val addProxyRuleMethod = builderClass.getMethod("addProxyRule", String::class.java)
-        addProxyRuleMethod.invoke(builder, "socks://$host:$socksPort")
-
-        val buildMethod = builderClass.getMethod("build")
-        val proxyConfig = buildMethod.invoke(builder)
-
-        val executorClass = Class.forName("java.util.concurrent.Executor")
-        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
-
-        val setProxyOverrideMethod = proxyControllerClass.getMethod(
-            "setProxyOverride",
-            Class.forName("androidx.webkit.ProxyConfig"),
-            executorClass,
-            Runnable::class.java
-        )
-        setProxyOverrideMethod.invoke(instance, proxyConfig, executor, Runnable {
-            Log.i("TorBrowser", "ProxyController SOCKS5 proxy override successfully applied!")
-        })
-    } catch (t: Throwable) {
-        Log.w("TorBrowser", "ProxyController setup note: ${t.message}")
-    }
-}
-
-/**
- * Injects a WebRTC kill switch into the page window context to prevent local IP leaks via STUN/TURN.
- */
-private fun injectWebRtcBlocker(view: WebView?) {
-    val jsBlocker = """
-        (function() {
-            window.RTCPeerConnection = undefined;
-            window.webkitRTCPeerConnection = undefined;
-            window.mozRTCPeerConnection = undefined;
-            if (navigator.mediaDevices) {
-                navigator.mediaDevices.getUserMedia = undefined;
-            }
-        })();
-    """.trimIndent()
-    view?.evaluateJavascript(jsBlocker, null)
-}

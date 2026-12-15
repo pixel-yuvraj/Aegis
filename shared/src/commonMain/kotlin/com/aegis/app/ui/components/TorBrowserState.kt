@@ -8,7 +8,7 @@ import androidx.compose.runtime.setValue
  * Global state manager for the Inbuilt Tor Web Browser.
  *
  * Supports full-screen browsing, background minimization (so users can seamlessly return
- * to chats, type messages, and re-expand the browser), and zero-trace session teardown.
+ * to chats, type messages, and re-expand the browser), JS toggles, bookmarks, and zero-trace session teardown.
  */
 object TorBrowserState {
     var isOpen by mutableStateOf(false)
@@ -29,9 +29,28 @@ object TorBrowserState {
 
     var canGoForward by mutableStateOf(false)
 
+    var isJsEnabled by mutableStateOf(true)
+
+    // A simple var for bookmarks. We'll hydrate it from SQL on startup.
+    var bookmarks by mutableStateOf(
+        setOf(
+            "https://check.torproject.org",
+            "http://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion"
+        )
+    )
+
     var requestedUrl by mutableStateOf<String?>(null)
 
     var goBackAction by mutableStateOf<(() -> Boolean)?>(null)
+
+    // Injected by AegisApp to flush bookmarks to LocalMeta
+    var onBookmarksChanged: ((Set<String>) -> Unit)? = null
+
+    fun initializeBookmarks(saved: Set<String>) {
+        if (saved.isNotEmpty()) {
+            bookmarks = saved
+        }
+    }
 
     fun open(url: String = "https://check.torproject.org") {
         currentUrl = url
@@ -75,4 +94,29 @@ object TorBrowserState {
         requestedUrl = url
         currentUrl = url
     }
+
+    fun toggleJs() {
+        isJsEnabled = !isJsEnabled
+        requestedUrl = currentUrl
+    }
+
+    fun isBookmarked(url: String = currentUrl): Boolean {
+        val clean = cleanUrl(url)
+        return bookmarks.any { cleanUrl(it) == clean }
+    }
+
+    fun toggleBookmark(url: String = currentUrl) {
+        val clean = cleanUrl(url)
+        if (isBookmarked(clean)) {
+            bookmarks = bookmarks.filter { cleanUrl(it) != clean }.toSet()
+        } else {
+            bookmarks = bookmarks + clean
+        }
+        onBookmarksChanged?.invoke(bookmarks)
+    }
+
+    private fun cleanUrl(input: String): String {
+        return input.trim().removeSuffix("/")
+    }
 }
+

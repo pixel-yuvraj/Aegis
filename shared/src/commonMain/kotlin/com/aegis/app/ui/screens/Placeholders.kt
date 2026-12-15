@@ -297,6 +297,7 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
     var syncStatus by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf("all") }
+    var showPqxdhInfo by remember { mutableStateOf(false) }
 
     val syncVersion by session.syncVersion.collectAsState()
     val scope = rememberCoroutineScope()
@@ -559,6 +560,7 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                 }
 
                 Surface(
+                    onClick = { showPqxdhInfo = true },
                     shape = CircleShape,
                     color = androidx.compose.ui.graphics.Color(0xFFF5F3EE),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
@@ -579,6 +581,48 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
+                    }
+                }
+            }
+
+            if (showPqxdhInfo) {
+                @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+                androidx.compose.material3.BasicAlertDialog(
+                    onDismissRequest = { showPqxdhInfo = false },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                ) {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Text(
+                                text = "Ultra-Secure Encryption",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Your conversations are protected by the Signal Protocol using Post-Quantum Extended Triple Diffie-Hellman (PQXDH) and the Double Ratchet algorithm.\n\nThis means your messages are heavily encrypted and safe from both classical and future quantum computer attacks. The server never sees your messages, metadata, or who you are talking to.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                                androidx.compose.material3.TextButton(
+                                    onClick = { showPqxdhInfo = false },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+                                ) {
+                                    Text("OK", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1471,19 +1515,20 @@ fun ChatScreen(
                     }.getOrDefault(false)
                     
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        androidx.compose.material3.TextButton(
+                        IconButton(
                             onClick = { showTranslationSheet = true },
-                            modifier = Modifier.height(32.dp),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.textButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                contentColor = MaterialTheme.colorScheme.primary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                            modifier = Modifier.size(32.dp),
                         ) {
-                            Text(
-                                text = "A → ${graph.translationManager.targetLanguage.uppercase()}",
-                                style = MaterialTheme.typography.labelSmall
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), CircleShape)
+                            )
+                            Icon(
+                                imageVector = AegisIcons.Translate,
+                                contentDescription = "Translation Settings",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                         IconButton(

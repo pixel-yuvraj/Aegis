@@ -79,6 +79,26 @@ fun AegisApp(
             else -> Screen.Onboarding
         }
     }
+    
+    // Hydrate Bookmarks once on app load
+    LaunchedEffect(graph) {
+        if (graph != null) {
+            val session = graph.session
+            if (session != null) {
+                val db = session.store.database
+                val savedBookmarks = db.localMetaQueries.get("tor_bookmarks").executeAsOneOrNull()
+                if (savedBookmarks != null) {
+                    TorBrowserState.initializeBookmarks(savedBookmarks.split(",").filter { it.isNotBlank() }.toSet())
+                }
+                
+                // Listen for changes
+                TorBrowserState.onBookmarksChanged = { newBookmarks ->
+                    db.localMetaQueries.put("tor_bookmarks", newBookmarks.joinToString(","))
+                }
+            }
+        }
+    }
+
     val nav = remember { Navigator(initialScreen) }
     val screen = nav.current
 

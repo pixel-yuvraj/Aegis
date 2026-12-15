@@ -90,6 +90,7 @@ kotlin {
             implementation(libs.mlkitBarcodeScanning)
             implementation(libs.tor.android)
             implementation(libs.androidx.webkit)
+            implementation("org.mozilla.geckoview:geckoview-omni:115.+")
         }
         commonMain.dependencies {
             // The relay's data contract (D7). `api`, not `implementation`: the DTOs appear in this

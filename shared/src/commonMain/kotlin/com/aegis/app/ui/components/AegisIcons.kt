@@ -780,4 +780,54 @@ object AegisIcons {
         moveTo(6f, 6f)
         lineTo(18f, 18f)
     }.build()
+
+    val StarFilled: ImageVector = ImageVector.Builder(
+        name = "StarFilled",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = SolidColor(Color(0xFFFFB300)),
+        stroke = SolidColor(Color(0xFFFFB300)),
+        strokeLineWidth = 1f
+    ) {
+        moveTo(12f, 2f)
+        lineTo(15.09f, 8.26f)
+        lineTo(22f, 9.27f)
+        lineTo(17f, 14.14f)
+        lineTo(18.18f, 21.02f)
+        lineTo(12f, 17.77f)
+        lineTo(5.82f, 21.02f)
+        lineTo(7f, 14.14f)
+        lineTo(2f, 9.27f)
+        lineTo(8.91f, 8.26f)
+        close()
+    }.build()
+
+    val StarOutline: ImageVector = ImageVector.Builder(
+        name = "StarOutline",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(12f, 2f)
+        lineTo(15.09f, 8.26f)
+        lineTo(22f, 9.27f)
+        lineTo(17f, 14.14f)
+        lineTo(18.18f, 21.02f)
+        lineTo(12f, 17.77f)
+        lineTo(5.82f, 21.02f)
+        lineTo(7f, 14.14f)
+        lineTo(2f, 9.27f)
+        lineTo(8.91f, 8.26f)
+        close()
+    }.build()
 }

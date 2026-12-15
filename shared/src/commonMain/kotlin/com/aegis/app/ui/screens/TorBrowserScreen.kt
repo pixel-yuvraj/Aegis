@@ -3,6 +3,7 @@ package com.aegis.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -38,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.aegis.app.di.AppGraph
 import com.aegis.app.ui.components.AegisIcons
 import com.aegis.app.ui.components.TorBrowserState
@@ -53,7 +54,7 @@ expect fun TorBrowserPlatformView(
 
 /**
  * Inbuilt Tor Web Browser screen with strict Tor SOCKS5 proxying, privacy hardening,
- * address bar navigation, and background minimization support.
+ * immediate header rendering, address bar navigation, JS toggling, bookmarks, and background minimization.
  */
 @Composable
 fun TorBrowserScreen(
@@ -87,7 +88,6 @@ fun TorBrowserScreen(
             TorBrowserState.goBackAction?.invoke()
         } else {
             TorBrowserState.minimize()
-            if (nav.canGoBack) nav.pop()
         }
     }
 
@@ -96,7 +96,7 @@ fun TorBrowserScreen(
         color = MaterialTheme.colorScheme.surface
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header Bar & Address Navigation
+            // Header Bar & Address Navigation (Renders Immediately)
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 tonalElevation = 2.dp,
@@ -107,32 +107,56 @@ fun TorBrowserScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    // Top Row: Tor Status Badge & Action Controls
+                    // Top Row: Tor Status Badge, JS Toggle, & Controls
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Tor Status Badge
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .background(badgeColor.copy(alpha = 0.15f), CircleShape)
-                                .border(1.dp, badgeColor.copy(alpha = 0.4f), CircleShape)
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(
+                            // Tor Status Badge
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier
-                                    .size(8.dp)
-                                    .background(badgeColor, CircleShape)
-                            )
-                            Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = badgeColor
-                            )
+                                    .background(badgeColor.copy(alpha = 0.15f), CircleShape)
+                                    .border(1.dp, badgeColor.copy(alpha = 0.4f), CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .background(badgeColor, CircleShape)
+                                )
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = badgeColor
+                                )
+                            }
+
+                            // JS Toggle Button
+                            val isJsOn = TorBrowserState.isJsEnabled
+                            val jsBgColor = if (isJsOn) Color(0xFF2E7D32) else Color(0xFFC62828)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .background(jsBgColor.copy(alpha = 0.15f), CircleShape)
+                                    .border(1.dp, jsBgColor.copy(alpha = 0.5f), CircleShape)
+                                    .clickable { TorBrowserState.toggleJs() }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (isJsOn) "JS ON" else "JS OFF",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = jsBgColor
+                                )
+                            }
                         }
 
                         // Minimize & Close Buttons
@@ -141,10 +165,7 @@ fun TorBrowserScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(
-                                onClick = {
-                                    TorBrowserState.minimize()
-                                    if (nav.canGoBack) nav.pop()
-                                },
+                                onClick = { TorBrowserState.minimize() },
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
@@ -156,10 +177,7 @@ fun TorBrowserScreen(
                             }
 
                             IconButton(
-                                onClick = {
-                                    TorBrowserState.close()
-                                    if (nav.canGoBack) nav.pop()
-                                },
+                                onClick = { TorBrowserState.close() },
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
@@ -212,6 +230,19 @@ fun TorBrowserScreen(
                                 modifier = Modifier.weight(1f)
                             )
 
+                            // Bookmark Toggle Icon
+                            val isBookmarked = TorBrowserState.isBookmarked()
+                            Icon(
+                                imageVector = if (isBookmarked) AegisIcons.StarFilled else AegisIcons.StarOutline,
+                                contentDescription = if (isBookmarked) "Remove Bookmark" else "Add Bookmark",
+                                tint = if (isBookmarked) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { TorBrowserState.toggleBookmark() }
+                            )
+
+                            Spacer(Modifier.width(8.dp))
+
                             if (TorBrowserState.isLoading) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
@@ -229,6 +260,58 @@ fun TorBrowserScreen(
                                             TorBrowserState.loadUrl(TorBrowserState.currentUrl)
                                         }
                                 )
+                            }
+                        }
+                    }
+
+                    // Bookmarks Quick-Picker Bar
+                    if (TorBrowserState.bookmarks.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TorBrowserState.bookmarks.forEach { bookmarkUrl ->
+                                val displayName = when {
+                                    bookmarkUrl.contains("check.torproject.org") -> "Tor Check"
+                                    bookmarkUrl.contains("duckduckgo") -> "DuckDuckGo"
+                                    bookmarkUrl.contains("ahmia") -> "Ahmia Search"
+                                    else -> bookmarkUrl.removePrefix("https://").removePrefix("http://").take(18)
+                                }
+                                val isActive = TorBrowserState.isBookmarked(bookmarkUrl) && TorBrowserState.currentUrl.contains(bookmarkUrl.take(15))
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .background(
+                                            color = if (isActive) Color(0xFF7D4698).copy(alpha = 0.2f) else MaterialTheme.colorScheme.surface,
+                                            shape = CircleShape
+                                        )
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isActive) Color(0xFF7D4698) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                            shape = CircleShape
+                                        )
+                                        .clickable { TorBrowserState.loadUrl(bookmarkUrl) }
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = AegisIcons.StarFilled,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFFB300),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = displayName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isActive) Color(0xFF7D4698) else MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
                             }
                         }
                     }
