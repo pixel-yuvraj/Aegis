@@ -51,6 +51,7 @@ class AndroidTorProvider(
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val processMutex = Mutex()
     private var connectStartTimeMs: Long = 0L
+    private var lastProgressTimeMs: Long = 0L
 
     init {
         initializeTorService()
@@ -84,11 +85,16 @@ class AndroidTorProvider(
                 }
 
                 override fun onLost(network: Network) {
-                    Log.w("TorManager", "NetworkCallback: Network lost. Marking DISCONNECTED.")
+                    Log.w("TorManager", "NetworkCallback: Network $network lost.")
                     scope.launch {
-                        _state.value = TorStatus.DISCONNECTED
-                        _bootstrapProgress.value = 0
-                        stopTorProcessOnly()
+                        if (!isNetworkAvailable(context)) {
+                            Log.w("TorManager", "All networks lost. Marking DISCONNECTED and killing Tor.")
+                            _state.value = TorStatus.DISCONNECTED
+                            _bootstrapProgress.value = 0
+                            stopTorProcessOnly()
+                        } else {
+                            Log.i("TorManager", "A network interface was lost, but internet is still available on another interface. Letting Tor self-recover.")
+                        }
                     }
                 }
             }
@@ -184,6 +190,7 @@ class AndroidTorProvider(
             _state.value = TorStatus.CONNECTING
             _bootstrapProgress.value = 0
             connectStartTimeMs = System.currentTimeMillis()
+            lastProgressTimeMs = connectStartTimeMs
 
             try {
                 torProcess?.let { proc ->
@@ -195,53 +202,96 @@ class AndroidTorProvider(
                 delay(200) // Allow OS to release socket binding on port
 
                 val torDir = File(context.cacheDir, "tor").apply { mkdirs() }
+                torDir.setReadable(true, true)
+                torDir.setWritable(true, true)
+                torDir.setExecutable(true, true)
+
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 val libTor = File(nativeDir, "libtor.so")
-
-                val execBinary: File = if (libTor.exists()) {
-                    Log.i("TorManager", "Using native libtor directly from nativeLibraryDir: ${libTor.absolutePath}")
+                
+                val execBinary = if (libTor.exists()) {
+                    Log.i("TorManager", "Using libtor.so directly from nativeLibraryDir: ${libTor.absolutePath}")
                     libTor
                 } else {
-                    val torBinary = File(context.codeCacheDir ?: torDir, "tor")
-                    if (!torBinary.exists()) {
-                        Log.w("TorManager", "libtor.so missing from nativeDir (${nativeDir.absolutePath}). Attempting extraction from APK...")
-                        val apkFile = ZipFile(context.applicationInfo.sourceDir)
-
-                        val abi = Build.SUPPORTED_ABIS.firstOrNull {
-                            apkFile.getEntry("$it/libtor.so") != null || apkFile.getEntry("lib/$it/libtor.so") != null
-                        } ?: "arm64-v8a"
-                        val entry = apkFile.getEntry("$abi/libtor.so")
-                            ?: apkFile.getEntry("lib/$abi/libtor.so")
-                            ?: apkFile.entries().asSequence().firstOrNull { it.name.endsWith("libtor.so") }
-                        if (entry != null) {
+                    Log.w("TorManager", "libtor.so missing from nativeDir (${nativeDir.absolutePath}). Extracting from APK...")
+                    val extractedBinary = File(context.codeCacheDir ?: torDir, "tor_exec")
+                    val apkFile = ZipFile(context.applicationInfo.sourceDir)
+                    val abi = Build.SUPPORTED_ABIS.firstOrNull {
+                        apkFile.getEntry("$it/libtor.so") != null || apkFile.getEntry("lib/$it/libtor.so") != null
+                    } ?: "arm64-v8a"
+                    val entry = apkFile.getEntry("$abi/libtor.so")
+                        ?: apkFile.getEntry("lib/$abi/libtor.so")
+                        ?: apkFile.entries().asSequence().firstOrNull { it.name.endsWith("libtor.so") }
+                    
+                    if (entry != null) {
+                        if (!extractedBinary.exists() || extractedBinary.length() != entry.size) {
                             apkFile.getInputStream(entry).use { input ->
-                                torBinary.outputStream().use { output ->
+                                extractedBinary.outputStream().use { output ->
                                     input.copyTo(output)
                                 }
                             }
-                            torBinary.setExecutable(true, true)
-                            Log.i("TorManager", "Successfully extracted ${entry.name} from APK to ${torBinary.absolutePath}")
-                        } else {
-                            Log.e("TorManager", "Could not find any libtor.so entry inside APK sourceDir (${context.applicationInfo.sourceDir})!")
-                            _state.value = TorStatus.FAILED
-                            return
                         }
+                    } else {
+                        Log.e("TorManager", "Could not find any libtor.so entry inside APK sourceDir (${context.applicationInfo.sourceDir})!")
+                        _state.value = TorStatus.FAILED
+                        return@withLock
                     }
-                    torBinary
+                    
+                    extractedBinary.setReadable(true, true)
+                    extractedBinary.setWritable(true, true)
+                    extractedBinary.setExecutable(true, false)
+                    if (!extractedBinary.canExecute()) {
+                        extractedBinary.setExecutable(true, true)
+                    }
+                    extractedBinary
                 }
 
+                if (!execBinary.canExecute()) {
+                    Log.w("TorManager", "Executable binary does not have execute permission. Attempting to set: ${execBinary.absolutePath}")
+                    execBinary.setExecutable(true, false) || execBinary.setExecutable(true, true)
+                }
+                
+                Log.i("TorManager", "Executable binary prepared at ${execBinary.absolutePath} (canExecute=${execBinary.canExecute()})")
+
                 val dataDir = File(torDir, "data").apply { mkdirs() }
+                dataDir.setReadable(true, true)
+                dataDir.setWritable(true, true)
+                dataDir.setExecutable(true, true)
+
+                // Delete lock file to prevent "Tor is already running" errors after a crash.
+                // We DO NOT delete the entire data directory because Tor needs to cache the 
+                // network consensus and guard node keys. Deleting them forces a massive download 
+                // on every restart, causing huge bootstrap delays and timeouts on mobile networks.
+                val lockFile = File(dataDir, "lock")
+                if (lockFile.exists()) {
+                    runCatching { lockFile.delete() }
+                }
+
+                // Check if preferred port is available, otherwise pick a free one
+                var actualPort = preferredPort
+                try {
+                    java.net.ServerSocket(actualPort).close()
+                } catch (_: Exception) {
+                    try {
+                        val serverSocket = java.net.ServerSocket(0)
+                        actualPort = serverSocket.localPort
+                        serverSocket.close()
+                    } catch (_: Exception) {
+                        Log.w("TorManager", "Could not find a free port dynamically. Using preferredPort: $preferredPort")
+                    }
+                }
+                
                 val torrc = File(torDir, "torrc")
                 torrc.writeText(
                     """
-                    SocksPort 127.0.0.1:$preferredPort
+                    SocksPort 127.0.0.1:$actualPort
                     DataDirectory ${dataDir.absolutePath}
+                    ClientOnly 1
                     Log notice stdout
-                    CookieAuthentication 1
                     """.trimIndent()
                 )
 
-                Log.i("TorManager", "Starting Tor process: ${execBinary.absolutePath} -f ${torrc.absolutePath}")
+                Log.i("TorManager", "Starting Tor process: ${execBinary.absolutePath} -f ${torrc.absolutePath} on port $actualPort")
                 val processBuilder = ProcessBuilder(execBinary.absolutePath, "-f", torrc.absolutePath)
                 processBuilder.directory(torDir)
                 processBuilder.environment()["LD_LIBRARY_PATH"] = nativeDir.absolutePath
@@ -250,7 +300,7 @@ class AndroidTorProvider(
 
                 val proc = processBuilder.start()
                 torProcess = proc
-                activeSocksPort = preferredPort
+                activeSocksPort = actualPort
 
                 // Monitor logs to detect when Tor is bootstrapped
                 val launchedProc = proc
@@ -264,10 +314,13 @@ class AndroidTorProvider(
                                 val match = Regex("""Bootstrapped (\d+)%""").find(line)
                                 if (match != null) {
                                     val percent = match.groupValues[1].toIntOrNull() ?: 0
-                                    _bootstrapProgress.value = percent
-                                    if (percent == 100) {
-                                        Log.i("TorManager", "Tor successfully bootstrapped 100%!")
-                                        _state.value = TorStatus.CONNECTED
+                                    if (percent != _bootstrapProgress.value) {
+                                        _bootstrapProgress.value = percent
+                                        lastProgressTimeMs = System.currentTimeMillis()
+                                        if (percent == 100) {
+                                            Log.i("TorManager", "Tor successfully bootstrapped 100%!")
+                                            _state.value = TorStatus.CONNECTED
+                                        }
                                     }
                                 }
                             }
@@ -292,6 +345,8 @@ class AndroidTorProvider(
         }
     }
 
+    private var consecutiveFailedHealthChecks = 0
+
     private fun startHealthCheckLoop() {
         healthCheckJob?.cancel()
         healthCheckJob = scope.launch {
@@ -308,26 +363,33 @@ class AndroidTorProvider(
                     val currentState = _state.value
                     if (currentState == TorStatus.DISCONNECTED || currentState == TorStatus.FAILED || torProcess == null || !torProcess!!.isAlive) {
                         Log.i("TorManager", "Network connected / process down. Restarting Tor daemon...")
+                        consecutiveFailedHealthChecks = 0
                         startTorProcess(activeSocksPort)
                     } else if (currentState == TorStatus.CONNECTING) {
                         if (_bootstrapProgress.value >= 100 && verifySocksProxy(activeSocksPort)) {
                             Log.i("TorManager", "Tor SOCKS proxy verified ready at 100%. Marking CONNECTED.")
                             _state.value = TorStatus.CONNECTED
+                            consecutiveFailedHealthChecks = 0
                         } else {
-                            val durationInConnecting = System.currentTimeMillis() - connectStartTimeMs
-                            // Only consider it stuck if it's been connecting for > 45 seconds with 0 progress
-                            if (durationInConnecting > 45_000L && _bootstrapProgress.value == 0) {
-                                Log.w("TorManager", "Tor bootstrapping stuck for > 45s. Restarting Tor daemon...")
+                            val durationSinceLastProgress = System.currentTimeMillis() - lastProgressTimeMs
+                            if (durationSinceLastProgress > 120_000L) {
+                                Log.w("TorManager", "Tor bootstrapping stalled at ${_bootstrapProgress.value}% for > 120s. Restarting Tor daemon...")
                                 startTorProcess(activeSocksPort)
                             }
                         }
                     } else if (currentState == TorStatus.CONNECTED) {
                         val verified = verifySocksProxy(activeSocksPort)
                         if (!verified) {
-                            Log.w("TorManager", "Connected SOCKS5 proxy health check failed; restarting Tor daemon...")
-                            _state.value = TorStatus.CONNECTING
-                            _bootstrapProgress.value = 0
-                            startTorProcess(activeSocksPort)
+                            consecutiveFailedHealthChecks++
+                            Log.w("TorManager", "Connected SOCKS5 proxy health check failed ($consecutiveFailedHealthChecks/3)...")
+                            if (consecutiveFailedHealthChecks >= 3) {
+                                Log.e("TorManager", "Persistent SOCKS5 health check failures. Restarting Tor daemon...")
+                                consecutiveFailedHealthChecks = 0
+                                _state.value = TorStatus.CONNECTING
+                                startTorProcess(activeSocksPort)
+                            }
+                        } else {
+                            consecutiveFailedHealthChecks = 0
                         }
                     }
                 }
@@ -339,18 +401,23 @@ class AndroidTorProvider(
     @Suppress("MissingPermission")
     private fun isNetworkAvailable(context: Context): Boolean {
         return runCatching {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
-            val network = cm.activeNetwork ?: return false
-            val capabilities = cm.getNetworkCapabilities(network) ?: return false
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        }.getOrDefault(false)
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val network = cm.activeNetwork ?: return cm.activeNetworkInfo?.isConnected == true
+                val capabilities = cm.getNetworkCapabilities(network) ?: return cm.activeNetworkInfo?.isConnected == true
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) || capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            } else {
+                @Suppress("DEPRECATION")
+                cm.activeNetworkInfo?.isConnected == true
+            }
+        }.getOrDefault(true)
     }
 
     private fun verifySocksProxy(port: Int): Boolean {
         return try {
             Socket().use { socket ->
-                socket.connect(InetSocketAddress("127.0.0.1", port), 1200)
-                socket.soTimeout = 1200
+                socket.connect(InetSocketAddress("127.0.0.1", port), 2500)
+                socket.soTimeout = 2500
                 val out: OutputStream = socket.getOutputStream()
                 val input: InputStream = socket.getInputStream()
                 // Send SOCKS5 greeting: Version 5, 1 method (No Auth)

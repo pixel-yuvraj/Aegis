@@ -248,6 +248,43 @@ object AegisIcons {
         horizontalLineTo(19f)
     }.build()
 
+    val Vault: ImageVector = ImageVector.Builder(
+        name = "Vault",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.75f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        moveTo(5f, 4f)
+        horizontalLineTo(19f)
+        arcTo(2f, 2f, 0f, false, true, 21f, 6f)
+        verticalLineTo(18f)
+        arcTo(2f, 2f, 0f, false, true, 19f, 20f)
+        horizontalLineTo(5f)
+        arcTo(2f, 2f, 0f, false, true, 3f, 18f)
+        verticalLineTo(6f)
+        arcTo(2f, 2f, 0f, false, true, 5f, 4f)
+        close()
+        moveTo(12f, 8.5f)
+        arcTo(3.5f, 3.5f, 0f, true, true, 12f, 15.5f)
+        arcTo(3.5f, 3.5f, 0f, true, true, 12f, 8.5f)
+        close()
+        moveTo(12f, 6.5f)
+        lineTo(12f, 8.5f)
+        moveTo(12f, 15.5f)
+        lineTo(12f, 17.5f)
+        moveTo(6.5f, 12f)
+        lineTo(8.5f, 12f)
+        moveTo(15.5f, 12f)
+        lineTo(17.5f, 12f)
+    }.build()
+
     val Shield: ImageVector = ImageVector.Builder(
         name = "Shield",
         defaultWidth = 24.dp,

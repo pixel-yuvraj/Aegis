@@ -40,69 +40,75 @@ object TorGeckoViewHolder {
     // Track if a page was ever loaded to avoid duplicate initial loads
     private var hasLoadedInitial = false
 
-    fun getOrCreateSession(context: Context, socksPort: Int): GeckoSession {
-        if (activeRuntime == null) {
-            val appCtx = context.applicationContext
-            
-            // Create config file for GeckoView to enforce proxy and privacy
-            val configFile = File(appCtx.cacheDir, "geckoview-config.yaml")
-            configFile.writeText("""
-                prefs:
-                  network.proxy.type: 1
-                  network.proxy.socks: "127.0.0.1"
-                  network.proxy.socks_port: $socksPort
-                  network.proxy.socks_remote_dns: true
-                  media.peerconnection.enabled: false
-                  dom.webaudio.enabled: false
-                  network.dns.disablePrefetch: true
-                  network.http.speculative-parallel-limit: 0
-                  browser.cache.disk.enable: false
-                  browser.cache.memory.enable: false
-                  network.cookie.cookieBehavior: 2
-            """.trimIndent())
-            
-            val runtimeSettings = GeckoRuntimeSettings.Builder()
-                .configFilePath(configFile.absolutePath)
-                .consoleOutput(false)
-                .javaScriptEnabled(TorBrowserState.isJsEnabled)
-                .build()
-
-            activeRuntime = GeckoRuntime.create(appCtx, runtimeSettings)
-        }
-
-        if (activeSession == null) {
-            val sessionSettings = GeckoSessionSettings.Builder()
-                .usePrivateMode(true)
-                .suspendMediaWhenInactive(true)
-                .build()
+    fun getOrCreateSession(context: Context, socksPort: Int): GeckoSession? {
+        return runCatching {
+            if (activeRuntime == null) {
+                val appCtx = context.applicationContext
                 
-            activeSession = GeckoSession(sessionSettings).apply {
-                progressDelegate = object : GeckoSession.ProgressDelegate {
-                    override fun onPageStart(session: GeckoSession, url: String) {
-                        TorBrowserState.isLoading = true
-                        TorBrowserState.updateUrl(url)
-                    }
-                    override fun onPageStop(session: GeckoSession, success: Boolean) {
-                        TorBrowserState.isLoading = false
-                    }
+                // Create config file for GeckoView to enforce proxy and privacy
+                val configFile = File(appCtx.cacheDir, "geckoview-config.yaml")
+                runCatching {
+                    configFile.writeText("""
+                        prefs:
+                          network.proxy.type: 1
+                          network.proxy.socks: "127.0.0.1"
+                          network.proxy.socks_port: $socksPort
+                          network.proxy.socks_remote_dns: true
+                          media.peerconnection.enabled: false
+                          dom.webaudio.enabled: false
+                          network.dns.disablePrefetch: true
+                          network.http.speculative-parallel-limit: 0
+                          browser.cache.disk.enable: false
+                          browser.cache.memory.enable: false
+                          network.cookie.cookieBehavior: 2
+                    """.trimIndent())
                 }
                 
-                navigationDelegate = object : GeckoSession.NavigationDelegate {
-                    override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>) {
-                        url?.let { TorBrowserState.updateUrl(it) }
-                    }
-                    override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
-                        TorBrowserState.canGoBack = canGoBack
-                    }
-                    override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
-                        TorBrowserState.canGoForward = canGoForward
-                    }
-                }
-                open(activeRuntime!!)
+                val runtimeSettings = GeckoRuntimeSettings.Builder()
+                    .configFilePath(configFile.absolutePath)
+                    .consoleOutput(false)
+                    .javaScriptEnabled(TorBrowserState.isJsEnabled)
+                    .build()
+
+                activeRuntime = GeckoRuntime.create(appCtx, runtimeSettings)
             }
-            hasLoadedInitial = false
-        }
-        return activeSession!!
+
+            if (activeSession == null) {
+                val sessionSettings = GeckoSessionSettings.Builder()
+                    .usePrivateMode(true)
+                    .suspendMediaWhenInactive(true)
+                    .build()
+                    
+                activeSession = GeckoSession(sessionSettings).apply {
+                    progressDelegate = object : GeckoSession.ProgressDelegate {
+                        override fun onPageStart(session: GeckoSession, url: String) {
+                            TorBrowserState.isLoading = true
+                            TorBrowserState.updateUrl(url)
+                        }
+                        override fun onPageStop(session: GeckoSession, success: Boolean) {
+                            TorBrowserState.isLoading = false
+                        }
+                    }
+                    
+                    navigationDelegate = object : GeckoSession.NavigationDelegate {
+                        override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>) {
+                            url?.let { TorBrowserState.updateUrl(it) }
+                        }
+                        override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+                            TorBrowserState.canGoBack = canGoBack
+                        }
+                        override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
+                            TorBrowserState.canGoForward = canGoForward
+                        }
+                    }
+                    open(activeRuntime!!)
+                }
+                hasLoadedInitial = false
+            }
+            activeSession
+        }.onFailure { e ->
+            Log.e("TorGeckoViewHolder", "Failed to initialize GeckoView engine", e)
+        }.getOrNull()
     }
     
     fun loadUrl(url: String) {
@@ -197,17 +203,19 @@ actual fun TorBrowserPlatformView(
                 }
             }
 
-            AndroidView(
-                factory = { ctx ->
-                    GeckoView(ctx).apply {
-                        setSession(session)
-                    }
-                },
-                onRelease = { view ->
-                    view.releaseSession()
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+            if (session != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        GeckoView(ctx).apply {
+                            setSession(session)
+                        }
+                    },
+                    onRelease = { view ->
+                        view.releaseSession()
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }

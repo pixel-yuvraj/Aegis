@@ -178,8 +178,8 @@ class AegisStoreTest {
         insertContact(CONTACT_ID, CONTACT_ACCOUNT_ID, "Renu")
         db.conversationQueries.insert("conv-1", CONTACT_ID, true, 1)
 
-        db.messageQueries.insert("m-2", "conv-1", "second", true, 200, null, MessageState.PENDING)
-        db.messageQueries.insert("m-1", "conv-1", "first", false, 100, 150, MessageState.RECEIVED)
+        db.messageQueries.insert("m-2", "conv-1", "second", true, 200, null, MessageState.PENDING, null, false)
+        db.messageQueries.insert("m-1", "conv-1", "first", false, 100, 150, MessageState.RECEIVED, null, false)
 
         val messages = db.messageQueries.selectByConversation("conv-1").executeAsList()
         assertEquals(listOf("first", "second"), messages.map { it.body })
@@ -197,7 +197,7 @@ class AegisStoreTest {
     fun `message state can be updated`() {
         insertContact(CONTACT_ID, CONTACT_ACCOUNT_ID, "Renu")
         db.conversationQueries.insert("conv-1", CONTACT_ID, true, 1)
-        db.messageQueries.insert("m-1", "conv-1", "hello", true, 100, null, MessageState.PENDING)
+        db.messageQueries.insert("m-1", "conv-1", "hello", true, 100, null, MessageState.PENDING, null, false)
 
         db.messageQueries.setState(MessageState.SENT, "m-1")
         assertEquals(MessageState.SENT, db.messageQueries.selectById("m-1").executeAsOne().state)
@@ -224,7 +224,7 @@ class AegisStoreTest {
         // SqlCipherDriverFactory sets it in postKey and why this test exists.
         insertContact(CONTACT_ID, CONTACT_ACCOUNT_ID, "Renu")
         db.conversationQueries.insert("conv-1", CONTACT_ID, true, 1)
-        db.messageQueries.insert("m-1", "conv-1", "hello", true, 100, null, MessageState.SENT)
+        db.messageQueries.insert("m-1", "conv-1", "hello", true, 100, null, MessageState.SENT, null, false)
 
         db.contactQueries.delete(CONTACT_ID)
 
@@ -236,7 +236,7 @@ class AegisStoreTest {
     @Test
     fun `a message cannot reference a conversation that does not exist`() {
         val thrown = assertFailsWith<Exception> {
-            db.messageQueries.insert("m-1", "nope", "hello", true, 1, null, MessageState.PENDING)
+            db.messageQueries.insert("m-1", "nope", "hello", true, 1, null, MessageState.PENDING, null, false)
         }
         assertConstraintViolation(thrown, "FOREIGN KEY")
     }
@@ -248,7 +248,7 @@ class AegisStoreTest {
         insertContact(CONTACT_ID, CONTACT_ACCOUNT_ID, "Renu")
         db.conversationQueries.insert("conv-1", CONTACT_ID, true, 1)
         db.accountQueries.upsert(ACCOUNT_ID, PHONE_NUMBER, 1)
-        db.messageQueries.insert("m-1", "conv-1", BODY, true, 100, null, MessageState.SENT)
+        db.messageQueries.insert("m-1", "conv-1", BODY, true, 100, null, MessageState.SENT, null, false)
 
         // Every value that names a person or carries content, checked against the bytes actually
         // stored — not against what the adapter claims to have done.
@@ -277,7 +277,7 @@ class AegisStoreTest {
         // rather than two slots — slot resolution is covered in duress/SlotResolverTest.
         insertContact(CONTACT_ID, CONTACT_ACCOUNT_ID, "Renu")
         db.conversationQueries.insert("conv-1", CONTACT_ID, true, 1)
-        db.messageQueries.insert("m-1", "conv-1", BODY, true, 100, null, MessageState.SENT)
+        db.messageQueries.insert("m-1", "conv-1", BODY, true, 100, null, MessageState.SENT, null, false)
         val sealedBody = assertNotNull(rawBlobOrNull("SELECT body FROM message WHERE id = 'm-1'"))
 
         DatabaseKey(ByteArray(32) { 0x22 }).use { otherKey ->
@@ -290,6 +290,29 @@ class AegisStoreTest {
 
         // And the right key still reads it, so the test above is not passing for the wrong reason.
         assertEquals(BODY, db.messageQueries.selectById("m-1").executeAsOne().body)
+    }
+
+    @Test
+    fun `conversations order by latest message sentAt descending`() {
+        val contact1Id = "contact-1"
+        val contact2Id = "contact-2"
+        insertContact(contact1Id, "account-1", "Alice")
+        insertContact(contact2Id, "account-2", "Bob")
+
+        // Conv 1 created first (timestamp 100), Conv 2 created second (timestamp 200)
+        db.conversationQueries.insert("conv-1", contact1Id, true, 100)
+        db.conversationQueries.insert("conv-2", contact2Id, true, 200)
+
+        // Initially Conv 2 comes first because its createdAt is newer (200 > 100)
+        var convs = db.conversationQueries.selectAll().executeAsList()
+        assertEquals(listOf("conv-2", "conv-1"), convs.map { it.id })
+
+        // Message sent in Conv 1 at timestamp 500
+        db.messageQueries.insert("m-1", "conv-1", "Hello Alice", true, 500, null, MessageState.SENT, null, false)
+
+        // Now Conv 1 must come first because its latest message timestamp (500) > Conv 2's timestamp (200)
+        convs = db.conversationQueries.selectAll().executeAsList()
+        assertEquals(listOf("conv-1", "conv-2"), convs.map { it.id })
     }
 
     @Test

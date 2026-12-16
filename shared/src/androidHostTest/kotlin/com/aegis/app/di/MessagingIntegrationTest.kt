@@ -104,6 +104,8 @@ class MessagingIntegrationTest {
                 sentAt = clock.nowMillis(),
                 receivedAt = clock.nowMillis(),
                 state = MessageState.SENT,
+                translatedText = null,
+                isTranslated = false,
             )
 
             // 3. Bob fetches envelopes from relay

@@ -72,3 +72,28 @@
 # 9. ZXing QR Code Engine
 -keep class com.google.zxing.** { *; }
 -dontwarn com.google.zxing.**
+
+# 10. Mozilla GeckoView Engine, JNI Bindings & YAML Configuration
+-keep class org.mozilla.** { *; }
+-keepclassmembers class org.mozilla.** {
+    native <methods>;
+    *;
+}
+-keepclassmembers class * {
+    @org.mozilla.gecko.annotation.WrapForJNI *;
+}
+-dontwarn org.mozilla.**
+-dontwarn org.yaml.snakeyaml.**
+-dontwarn java.beans.**
+
+# 11. Briar & Tor Android Native Daemons & Process Engine
+-keep class org.briarproject.** { *; }
+-keepclassmembers class org.briarproject.** {
+    native <methods>;
+    *;
+}
+-dontwarn org.briarproject.**
+-keep class org.torproject.** { *; }
+-dontwarn org.torproject.**
+
+

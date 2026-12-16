@@ -40,8 +40,8 @@ android {
         applicationId = "com.aegis.goodrootstudio"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 8
-        versionName = "1.8.0"
+        versionCode = 10
+        versionName = "1.8.2"
     }
     
     packaging {
@@ -55,10 +55,10 @@ android {
             excludes += "**/*.dll"
         }
         jniLibs {
-            useLegacyPackaging = true
             // libsignal's testing-build JNI lives under lib/<abi>/libsignal_jni_testing.so and
             // must never reach a device.
             excludes += "**/libsignal_jni_testing.so"
+            useLegacyPackaging = true
         }
     }
     signingConfigs {
@@ -75,7 +75,11 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -17,7 +17,14 @@ CREATE TABLE conversation (
 );
 
 selectAll:
-SELECT * FROM conversation ORDER BY createdAt DESC;
+SELECT c.*
+FROM conversation c
+LEFT JOIN (
+    SELECT conversationId, MAX(sentAt) AS maxSentAt
+    FROM message
+    GROUP BY conversationId
+) m ON c.id = m.conversationId
+ORDER BY COALESCE(m.maxSentAt, c.createdAt) DESC, c.createdAt DESC;
 
 selectById:
 SELECT * FROM conversation WHERE id = ?;

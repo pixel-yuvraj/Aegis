@@ -298,6 +298,7 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf("all") }
     var showPqxdhInfo by remember { mutableStateOf(false) }
+    var showVaultInfo by remember { mutableStateOf(false) }
 
     val syncVersion by session.syncVersion.collectAsState()
     val scope = rememberCoroutineScope()
@@ -312,7 +313,10 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                 val msgs = s.store.database.messageQueries.selectByConversation(conv.id).executeAsList()
                 val unreadCount = msgs.count { !it.outgoing && it.state == com.aegis.app.storage.MessageState.RECEIVED }
                 ConversationItem(conv, contact, msgs.lastOrNull(), unreadCount)
-            }
+            }.sortedWith(
+                compareByDescending<ConversationItem> { it.lastMessage?.sentAt ?: it.conversation.createdAt }
+                    .thenByDescending { it.conversation.createdAt }
+            )
             conversationItems = items
         }
     }
@@ -401,6 +405,21 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     IconButton(
+                        onClick = { showVaultInfo = true },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(androidx.compose.ui.graphics.Color.White, CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = AegisIcons.Vault,
+                            contentDescription = "Secure Vault",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    IconButton(
                         onClick = { nav.push(Screen.Settings) },
                         modifier = Modifier
                             .size(44.dp)
@@ -415,33 +434,22 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                         )
                     }
 
-                    Surface(
+                    IconButton(
                         onClick = {
                             graph.signOut()
                             nav.resetTo(Screen.Login)
                         },
-                        shape = CircleShape,
-                        color = androidx.compose.ui.graphics.Color.White,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.height(44.dp),
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(androidx.compose.ui.graphics.Color.White, CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        ) {
-                            Icon(
-                                imageVector = AegisIcons.Lock,
-                                contentDescription = "Lock",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Lock",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        Icon(
+                            imageVector = AegisIcons.Lock,
+                            contentDescription = "Lock session",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }
@@ -620,6 +628,80 @@ fun ConversationsScreen(nav: Navigator, graph: AppGraph? = null, modifier: Modif
                                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                                 ) {
                                     Text("OK", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showVaultInfo) {
+                @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+                androidx.compose.material3.BasicAlertDialog(
+                    onDismissRequest = { showVaultInfo = false },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                ) {
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = AegisIcons.Vault,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                                Column {
+                                    Text(
+                                        text = "Offline Secure Vault",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "Feature Under Development",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = "Store confidential documents, private notes, and sensitive files inside an isolated, hardware-backed offline vault.\n\n" +
+                                    "Protected by multi-layered AEAD encryption, your files are sealed directly on your device. Even if the phone is seized or subjected to forensic USB data extraction, your stored data remains cryptographically inaccessible without your master key.\n\n" +
+                                    "• 100% Offline Security: Data resides strictly on-device with zero cloud fallback or network exposure.\n" +
+                                    "• Anti-Forensic Protection: Resistant against physical memory dumping and USB extraction attacks.\n" +
+                                    "• Zero-Knowledge Isolation: Hardware-backed key derivation ensures absolute privacy.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                                androidx.compose.material3.TextButton(
+                                    onClick = { showVaultInfo = false },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+                                ) {
+                                    Text("Got It", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                                 }
                             }
                         }
