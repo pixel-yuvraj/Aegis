@@ -140,14 +140,12 @@ interface SignalProtocolEngine {
     /**
      * Encrypts a message for a peer device using a Sealed Sender certificate.
      */
-    fun encryptSealed(peer: ProtocolAddress, senderCertificate: ByteArray, plaintext: ByteArray): CipherText =
-        encrypt(peer, plaintext)
+    fun encryptSealed(peer: ProtocolAddress, senderCertificate: ByteArray, plaintext: ByteArray): CipherText
 
     /**
      * Decrypts a Sealed Sender message from a peer device.
      */
-    fun decryptSealed(peer: ProtocolAddress, ciphertext: CipherText): ByteArray =
-        decrypt(peer, ciphertext)
+    fun decryptSealed(peer: ProtocolAddress, ciphertext: CipherText): ByteArray
 }
 
 /**

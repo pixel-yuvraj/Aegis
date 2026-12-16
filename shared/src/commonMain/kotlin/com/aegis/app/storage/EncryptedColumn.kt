@@ -55,25 +55,27 @@ internal class EncryptedTextColumn(
     private val key: ByteArray = key.copyOf()
     private var closed = false
 
-    /**
-     * Versioned so a future format change is a new label rather than a silent reinterpretation of
-     * existing rows: bumping `v1` makes every old ciphertext fail authentication, which is a
-     * migration to write, not a bug to discover.
-     */
-    private val aad: ByteArray = "$AAD_PREFIX$column".encodeToByteArray()
-
     override fun decode(databaseValue: ByteArray): String {
+        // We now require primaryKey to be passed in, so we throw UnsupportedOperationException if this method is called.
+        throw UnsupportedOperationException("Use decode(primaryKey, databaseValue) instead.")
+    }
+
+    override fun encode(value: String): ByteArray {
+        // We now require primaryKey to be passed in, so we throw UnsupportedOperationException if this method is called.
+        throw UnsupportedOperationException("Use encode(primaryKey, value) instead.")
+    }
+
+    fun decode(primaryKey: String, databaseValue: ByteArray): String {
         check(!closed) { "column '$column' adapter is closed" }
+        val aad = "$AAD_PREFIX$column/$primaryKey".encodeToByteArray()
         val plaintext = aead.open(key, databaseValue, aad)
             ?: throw ColumnDecryptionException(column)
         return plaintext.useThenWipe { it.decodeToString() }
     }
 
-    override fun encode(value: String): ByteArray {
-        // Not merely hygiene. A wiped key is thirty-two zero bytes, and AES-GCM under a key of
-        // zeros encrypts perfectly happily — so without this check, a use-after-close would write
-        // rows sealed under a key any attacker can guess, and nothing would look wrong.
+    fun encode(primaryKey: String, value: String): ByteArray {
         check(!closed) { "column '$column' adapter is closed" }
+        val aad = "$AAD_PREFIX$column/$primaryKey".encodeToByteArray()
         return value.encodeToByteArray().useThenWipe { aead.seal(key, it, aad) }
     }
 
@@ -122,26 +124,25 @@ internal class EncryptedBlobColumn(
     private val key: ByteArray = key.copyOf()
     private var closed = false
 
-    /** Same prefix and version as [EncryptedTextColumn]; see the note on the class. */
-    private val aad: ByteArray = "$AAD_PREFIX$column".encodeToByteArray()
-
     override fun decode(databaseValue: ByteArray): ProtocolRecord {
+        throw UnsupportedOperationException("Use decode(primaryKey, databaseValue) instead.")
+    }
+
+    override fun encode(value: ProtocolRecord): ByteArray {
+        throw UnsupportedOperationException("Use encode(primaryKey, value) instead.")
+    }
+
+    fun decode(primaryKey: String, databaseValue: ByteArray): ProtocolRecord {
         check(!closed) { "column '$column' adapter is closed" }
+        val aad = "$AAD_PREFIX$column/$primaryKey".encodeToByteArray()
         val plaintext = aead.open(key, databaseValue, aad)
             ?: throw ColumnDecryptionException(column)
         return ProtocolRecord(plaintext)
     }
 
-    /**
-     * Does **not** wipe [value]. The caller owns the plaintext — it usually came from libsignal's
-     * `serialize()` and the caller is mid-way through a store operation that may still need it — so
-     * wiping here would be a surprise mutation of someone else's array.
-     */
-    override fun encode(value: ProtocolRecord): ByteArray {
-        // See EncryptedTextColumn.encode: a wiped key is thirty-two zeros, and AES-GCM under it
-        // still produces valid-looking ciphertext, so a use-after-close would silently write
-        // records anyone can open.
+    fun encode(primaryKey: String, value: ProtocolRecord): ByteArray {
         check(!closed) { "column '$column' adapter is closed" }
+        val aad = "$AAD_PREFIX$column/$primaryKey".encodeToByteArray()
         return aead.seal(key, value.bytes, aad)
     }
 

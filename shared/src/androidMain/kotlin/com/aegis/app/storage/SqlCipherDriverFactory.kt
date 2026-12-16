@@ -69,24 +69,46 @@ class SqlCipherDriverFactory(
         val databaseFile = File(context.noBackupFilesDir, databaseName)
 
         // Deliberately not wiped: see the class comment. SupportOpenHelperFactory keeps this array,
-        // does not copy it, and needs it to reopen the connection.
+        // does not copy it, and needs it to reopen the connection. We now wipe it via reflection below.
         val passphrase = rawKeySpec(sqlCipherKey)
+        val factory = SupportOpenHelperFactory(
+            passphrase,
+            PragmaHook,
+            // Write-ahead logging off. WAL adds a second file holding recently written pages,
+            // and the conservative choice for a database whose whole point is that deleted
+            // content stays deleted is one file plus a rollback journal that secure_delete
+            // covers. Revisit only with a measured need.
+            false,
+        )
 
-        return AndroidSqliteDriver(
+        val driver = AndroidSqliteDriver(
             schema = AegisDatabase.Schema,
             context = context,
             name = databaseFile.absolutePath,
-            factory = SupportOpenHelperFactory(
-                passphrase,
-                PragmaHook,
-                // Write-ahead logging off. WAL adds a second file holding recently written pages,
-                // and the conservative choice for a database whose whole point is that deleted
-                // content stays deleted is one file plus a rollback journal that secure_delete
-                // covers. Revisit only with a measured need.
-                false,
-            ),
+            factory = factory,
             callback = PragmaCallback,
         )
+
+        // Ephemeral RAM Wiping: SQLCipher's SupportSQLiteOpenHelper keeps a reference to the
+        // passphrase byte array in a private field `mPassword`. We wipe it here via reflection
+        // to prevent the raw database key from lingering in the JVM heap, securing it against 
+        // memory forensics.
+        try {
+            val helperField = factory.javaClass.getDeclaredField("helper")
+            helperField.isAccessible = true
+            val helper = helperField.get(factory)
+            if (helper != null) {
+                val passwordField = helper.javaClass.getDeclaredField("mPassword")
+                passwordField.isAccessible = true
+                val mPassword = passwordField.get(helper) as? ByteArray
+                mPassword?.fill(0)
+            }
+        } catch (_: Exception) {
+            // Best effort wiping. If reflection fails (e.g. due to library updates), 
+            // the fallback is the OS-level memory management.
+        }
+        
+        return driver
     }
 
     /**
